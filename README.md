@@ -1,0 +1,100 @@
+# V.A.L
+
+A personal assistant desktop app (Python core, glass web UI in a pywebview window). Modules: YouTube Downloader and Splitter.
+
+## Run it
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python main.py
+```
+
+Python 3.11–3.13. The window is a pywebview window that shows the web UI in `val/webui/` using Edge WebView2,
+which is built into Windows 10 and 11. `python main.py --debug` opens the web inspector (right-click > Inspect).
+`python main.py --classic` still opens the old Tkinter window.
+
+On first run open **Settings** (gear icon), press **Check all**, and install Deno and ffmpeg
+(plus a Whisper model from Whisper's **Models** menu if you want transcripts).
+
+## Downloader
+
+Paste a link (video, Short, or playlist) → **Look up** → choose → **Download**.
+
+- **Video** at Best / 2160p … 360p, saved as MP4 or MKV. Among equal resolutions MP4/M4A streams are preferred,
+  so files play everywhere without re-encoding.
+- **Audio only** as MP3, M4A, Opus, or the original stream.
+- **Only part of it**: from / to times (`90`, `1:30`, `1:02:03`), cut accurately at those points.
+- **YouTube subtitles** (uploaded or auto-generated) in the languages you list (`en`, `en,bn`), saved as .srt
+  and optionally put inside the video.
+- **Title, thumbnail and chapters** added to the file.
+- **Playlists**: whole playlist or only some items (`1-5,8`), saved in a folder named after the playlist.
+  One broken video doesn't stop the rest.
+- **Transcribe with Whisper** after downloading: writes `<name>.txt` and `<name>.whisper.srt` next to the file.
+  Uses an NVIDIA GPU if one is set up, otherwise the CPU.
+- **Queue**: downloads run one after another; each row shows progress, speed and time left. Cancel, show the file,
+  or see why a download failed.
+
+Your last choices are remembered. Downloads go to the folder set in Settings > Downloads
+(default `downloads\` in the project, with a `YouTube` subfolder while "A subfolder for each module" is on).
+
+## Splitter
+
+Cut big recordings into smaller parts without re-encoding: it takes seconds and keeps full quality.
+Drop a video onto the window (or press **Choose a video**), then pick:
+
+- **By size**: the largest a part may be (100 / 200 / 350 / 500 MB or your own number). V.A.L works out
+  the number of parts, checks every part after cutting, and splits again into more parts if one came out
+  too big. 350 MB keeps parts safely under a 400 MB upload limit.
+- **Manual**: move through the video (preview, 10-second skips, or type a time), press **Split here** to add
+  cuts, untick parts you don't want (they're deleted), ✕ joins a part with the one before.
+
+Parts are saved **next to the original** or in the **V.A.L folder** (`downloads\Splitter`) as
+`<name> - part 01.mp4`, `part 02`, … Without re-encoding a cut can only happen on a keyframe, so each cut lands
+on the nearest keyframe at or after the chosen time (usually within a second or two).
+The preview plays MP4 (H.264) and WebM; other formats still split, you just type the times.
+
+## Where things go
+
+```
+downloads/               default download folder
+data/                    (override with VAL_HOME)
+  settings.json          remembered choices, yt-dlp channel, last-checked time
+  tools/bin/             deno, ffmpeg, ffprobe (V.A.L's own copies, used before anything on PATH)
+  models/whisper/<name>/ downloaded Whisper models
+```
+
+## Code layout
+
+```
+main.py                              starts the main window
+val/config.py                        paths + settings.json
+val/modules/downloader/options.py    the user's choices → yt-dlp arguments
+val/modules/downloader/engine.py     look up links, run download jobs (progress, cancel, errors)
+val/modules/downloader/transcribe.py Whisper → .txt / .srt
+val/modules/splitter/engine.py       probe a video (ffprobe), plan and run splits (ffmpeg segment muxer, stream copy)
+val/tools/                           tool update checks, Whisper model manager
+val/app/window.py                    opens the pywebview window
+val/app/api.py                       the Python API the web UI calls (window.pywebview.api.*)
+val/webui/index.html, app.css, app.js  the glass UI (no build step, plain HTML/CSS/JS)
+val/ui/                              the old Tkinter UI (python main.py --classic)
+tests/                               pytest, runs offline (yt-dlp is faked)
+```
+
+The downloader logic doesn't depend on the UI, so other V.A.L modules can call it directly:
+
+```python
+from val.modules.downloader.engine import Job, run_job
+from val.modules.downloader.options import DownloadOptions
+
+job = Job(url="https://youtu.be/…", title="", options=DownloadOptions(output_dir="E:/Music", mode="audio"))
+run_job(job, on_change=lambda j: print(j.state.value, j.fraction), on_log=print)
+print(job.files)
+```
+
+## Notes
+
+- After updating yt-dlp or Whisper in Settings, restart V.A.L.
+- Age-restricted or "confirm you're not a bot" videos need a signed-in session; that isn't supported yet.
+- If V.A.L is later packaged as a single .exe, pip updates won't work from inside it.
