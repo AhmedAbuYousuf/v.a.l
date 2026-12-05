@@ -1,0 +1,250 @@
+"""Split a video into parts without re-encoding (ffmpeg stream copy).
+
+Two ways:
+  * by size  – every part at most N MB. The cut points are worked out from the
+               file's average bitrate, then checked; if a part comes out too big
+               (bitrate isn't even), the video is split again into more parts.
+  * manual   – cut points chosen by the user; parts they untick are deleted.
+
+ffmpeg's segment muxer does the cutting, so parts meet exactly with no gaps
+or overlaps. Without re-encoding a cut can only happen on a keyframe, so each
+cut lands on the nearest keyframe at or after the requested time.
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import subprocess
+import threading
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Callable
+
+from val.tools.components import find_tool
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+SAFETY = 0.95          # aim a little under the limit, since cuts land on keyframes
+MAX_ATTEMPTS = 6
+
+
+class SplitCancelled(Exception):
+    pass
+
+
+def _tool(name: str) -> str:
+    path = find_tool(name)
+    if not path:
+        raise RuntimeError(f"{name} isn't installed. Install ffmpeg in Settings > Tools & updates.")
+    return str(path)
+
+
+# ------------------------------------------------------------------ file info
+@dataclass
+class VideoInfo:
+    path: str
+    name: str
+    size: int                 # bytes
+    duration: float           # seconds
+    width: int | None = None
+    height: int | None = None
+    fps: float | None = None
+    vcodec: str = ""
+    ext: str = ""
+
+    def to_dict(self) -> dict:
+        return {"path": self.path, "name": self.name, "size": self.size, "duration": self.duration,
+                "width": self.width, "height": self.height, "fps": self.fps, "vcodec": self.vcodec,
+                "ext": self.ext, "uri": Path(self.path).resolve().as_uri()}
+
+
+def probe(path: str) -> VideoInfo:
+    p = Path(path)
+    if not p.is_file():
+        raise RuntimeError(f"Can't find {path}")
+    out = subprocess.run([_tool("ffprobe"), "-v", "error", "-print_format", "json", "-show_format",
+                          "-show_streams", str(p)], capture_output=True, text=True, creationflags=_NO_WINDOW,
+                         timeout=60)
+    if out.returncode != 0:
+        raise RuntimeError("This file couldn't be read as a video.")
+    data = json.loads(out.stdout or "{}")
+    fmt = data.get("format") or {}
+    duration = float(fmt.get("duration") or 0)
+    video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"
+                  and not (s.get("disposition") or {}).get("attached_pic")), None)
+    if not duration or not video:
+        raise RuntimeError("This file has no video, or its length can't be read.")
+    fps = None
+    rate = video.get("avg_frame_rate") or video.get("r_frame_rate") or ""
+    if "/" in rate:
+        a, b = rate.split("/")
+        fps = round(float(a) / float(b), 2) if float(b or 0) else None
+    return VideoInfo(path=str(p), name=p.name, size=p.stat().st_size, duration=duration,
+                     width=video.get("width"), height=video.get("height"), fps=fps,
+                     vcodec=video.get("codec_name") or "", ext=p.suffix)
+
+
+# ------------------------------------------------------------------ planning
+def plan_count(size_bytes: int, max_mb: float) -> int:
+    return max(1, math.ceil(size_bytes / (max_mb * 1024 * 1024 * SAFETY)))
+
+
+def even_cuts(duration: float, n: int) -> list[float]:
+    return [round(duration * i / n, 3) for i in range(1, n)]
+
+
+def parts_from_cuts(duration: float, cuts: list[float]) -> list[tuple[float, float]]:
+    bounds = [0.0, *sorted(c for c in cuts if 0 < c < duration), duration]
+    return list(zip(bounds[:-1], bounds[1:]))
+
+
+# ------------------------------------------------------------------ jobs
+class SplitState(Enum):
+    QUEUED = "Queued"
+    RUNNING = "Splitting"
+    DONE = "Done"
+    FAILED = "Failed"
+    CANCELLED = "Cancelled"
+
+
+_ids = itertools.count(1)
+
+
+@dataclass
+class SplitJob:
+    info: VideoInfo
+    out_dir: str
+    mode: str = "size"                       # "size" or "manual"
+    max_mb: float = 350
+    cuts: list[float] = field(default_factory=list)      # manual cut points (seconds)
+    keep: list[int] | None = None                        # manual: 1-based part numbers to keep (None = all)
+    id: int = field(default_factory=lambda: next(_ids))
+    state: SplitState = SplitState.QUEUED
+    fraction: float | None = 0.0
+    detail: str = ""
+    part: str = ""                           # "Part 3 of 5"
+    files: list[str] = field(default_factory=list)
+    error: str = ""
+    cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
+
+    @property
+    def label(self) -> str:
+        if self.mode == "size":
+            return f"by size, {self.max_mb:g} MB"
+        n = len(parts_from_cuts(self.info.duration, self.cuts))
+        kept = n if self.keep is None else len(self.keep)
+        return f"manual, {kept} of {n} parts"
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+
+    def snapshot(self) -> dict:
+        return {"id": self.id, "title": self.info.name, "label": self.label, "state": self.state.name.lower(),
+                "state_text": self.state.value, "fraction": self.fraction, "detail": self.detail,
+                "part": self.part, "error": self.error, "has_files": bool(self.files),
+                "file_count": len(self.files), "out_dir": self.out_dir}
+
+
+def _pattern(job: SplitJob) -> Path:
+    stem = Path(job.info.name).stem.replace("%", "%%")
+    return Path(job.out_dir) / f"{stem} - part %02d{job.info.ext}"
+
+
+def _part_path(job: SplitJob, n: int) -> Path:
+    return Path(job.out_dir) / f"{Path(job.info.name).stem} - part {n:02d}{job.info.ext}"
+
+
+def _run_segment(job: SplitJob, cuts: list[float], on_change: Callable[[SplitJob], None]) -> list[Path]:
+    """One ffmpeg pass that writes every part. Returns the part files in order."""
+    n = len(cuts) + 1
+    cmd = [_tool("ffmpeg"), "-hide_banner", "-nostats", "-y", "-i", job.info.path,
+           "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
+           "-f", "segment", "-segment_start_number", "1", "-reset_timestamps", "1"]
+    if cuts:
+        cmd += ["-segment_times", ",".join(f"{c:.3f}" for c in cuts)]
+    if job.info.ext.lower() in (".mp4", ".mov", ".m4v"):
+        cmd += ["-segment_format_options", "movflags=+faststart"]
+    cmd += ["-progress", "pipe:1", str(_pattern(job))]
+
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            creationflags=_NO_WINDOW)
+    err: list[str] = []
+    threading.Thread(target=lambda: err.extend(proc.stderr), daemon=True).start()   # type: ignore[arg-type]
+
+    def stop_on_cancel():
+        job.cancel_event.wait()
+        if proc.poll() is None:
+            proc.terminate()
+    threading.Thread(target=stop_on_cancel, daemon=True).start()
+
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+            try:
+                t = int(line.split("=", 1)[1]) / 1_000_000
+            except ValueError:
+                continue
+            job.fraction = max(0.0, min(t / job.info.duration, 1.0))
+            job.part = f"Part {sum(1 for c in cuts if c <= t) + 1} of {n}"
+            on_change(job)
+    code = proc.wait()
+    paths = [_part_path(job, i) for i in range(1, n + 1)]
+    if job.cancel_event.is_set():
+        for p in paths:
+            p.unlink(missing_ok=True)
+        raise SplitCancelled()
+    if code != 0:
+        for p in paths:
+            p.unlink(missing_ok=True)
+        tail = [l.strip() for l in err if l.strip()][-3:]
+        raise RuntimeError("ffmpeg couldn't split this file." + (f"\n\n{chr(10).join(tail)}" if tail else ""))
+    return [p for p in paths if p.exists()]
+
+
+def run_split(job: SplitJob, on_change: Callable[[SplitJob], None], on_log: Callable[[str], None]) -> None:
+    """Run one split to completion. Never raises; the outcome is in job.state / job.error."""
+    try:
+        Path(job.out_dir).mkdir(parents=True, exist_ok=True)
+        job.state = SplitState.RUNNING
+        job.detail = "Starting"
+        on_change(job)
+        if job.mode == "size":
+            limit = job.max_mb * 1024 * 1024
+            n = plan_count(job.info.size, job.max_mb)
+            for attempt in range(MAX_ATTEMPTS):
+                files = _run_segment(job, even_cuts(job.info.duration, n), on_change)
+                biggest = max((f.stat().st_size for f in files), default=0)
+                if biggest <= limit or n >= 999:
+                    break
+                on_log(f"A part came out at {biggest / 1048576:.1f} MB, over {job.max_mb:g} MB. Splitting into more parts.")
+                for f in files:
+                    f.unlink(missing_ok=True)
+                n = max(n + 1, math.ceil(n * biggest / (limit * SAFETY)))
+                job.detail = f"Re-planning: {n} parts"
+                on_change(job)
+            else:
+                raise RuntimeError("Couldn't get every part under the size limit. Try a larger size.")
+        else:
+            files = _run_segment(job, sorted(job.cuts), on_change)
+            if job.keep is not None:
+                keep = set(job.keep)
+                for i, f in enumerate(files, 1):
+                    if i not in keep:
+                        f.unlink(missing_ok=True)
+                files = [f for i, f in enumerate(files, 1) if i in keep]
+        job.files = [str(f) for f in files]
+        job.state = SplitState.DONE
+        job.fraction = 1.0
+        job.part = ""
+        total = sum(Path(f).stat().st_size for f in job.files)
+        job.detail = f"{len(job.files)} {'part' if len(job.files) == 1 else 'parts'} saved · {total / 1048576:.0f} MB in all"
+        on_log(f"Split done: {job.info.name} → {len(job.files)} parts in {job.out_dir}")
+    except SplitCancelled:
+        job.state, job.detail, job.part = SplitState.CANCELLED, "Cancelled", ""
+    except Exception as e:  # noqa: BLE001
+        job.state, job.part = SplitState.FAILED, ""
+        job.error = str(e)
+        job.detail = job.error.splitlines()[0]
+        on_log("Split failed: " + job.error)
+    on_change(job)
