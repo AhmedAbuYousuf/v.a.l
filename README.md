@@ -50,8 +50,9 @@ Drop a video onto the window (or press **Choose a video**), then pick:
 - **Manual**: move through the video (preview, 10-second skips, or type a time), press **Split here** to add
   cuts, untick parts you don't want (they're deleted), ✕ joins a part with the one before.
 
-Parts are saved **next to the original** or in the **V.A.L folder** (`downloads\Splitter`) as
-`<name> - part 01.mp4`, `part 02`, … Without re-encoding a cut can only happen on a keyframe, so each cut lands
+Parts are saved **next to the original** or in the **V.A.L folder** (`downloads\Splitter`), always inside a
+folder named after the video, as `<name>\<name> - part 01.mp4`, `part 02`, … Splitting the same video again
+makes `<name> (2)` instead of overwriting. Without re-encoding a cut can only happen on a keyframe, so each cut lands
 on the nearest keyframe at or after the chosen time (usually within a second or two).
 The preview plays MP4 (H.264) and WebM; other formats still split, you just type the times.
 

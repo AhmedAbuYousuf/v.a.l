@@ -629,8 +629,10 @@ function renderSplit() {
   $("#sizePane").hidden = SP.mode !== "size";
   $("#manualPane").hidden = SP.mode !== "manual";
   const folder = SP.save === "next" ? dirOf(i.path) : SP.valFolder;
-  $("#savePath").textContent = `${folder} · ${stemOf(i.name)} - part 01${i.ext}, part 02…`;
-  $("#savePath").title = folder;
+  const sep = folder.includes("/") && !folder.includes("\\") ? "/" : "\\";
+  const sub = `${folder}${sep}${stemOf(i.name).replace(/[ .]+$/, "") || "Split"}`;
+  $("#savePath").textContent = `${sub}${sep} · ${stemOf(i.name)} - part 01${i.ext}, part 02…`;
+  $("#savePath").title = `Each video gets its own folder: ${sub}`;
   const go = $("#splitGo");
 
   if (SP.mode === "size") {

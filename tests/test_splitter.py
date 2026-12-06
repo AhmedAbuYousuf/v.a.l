@@ -64,7 +64,8 @@ def test_manual_split_keeps_only_ticked_parts(video, tmp_path):
     e.run_split(job, lambda j: None, lambda l: None)
     assert job.state == e.SplitState.DONE
     assert [Path(f).name[-11:] for f in job.files] == ["part 01.mp4", "part 03.mp4"]
-    assert not (tmp_path / "m" / "My stream 100% - part 02.mp4").exists()
+    assert not (tmp_path / "m" / "My stream 100%" / "My stream 100% - part 02.mp4").exists()
+    assert Path(job.files[0]).parent == tmp_path / "m" / "My stream 100%"
     d1, d3 = (e.probe(f).duration for f in job.files)
     assert 9.5 < d1 < 11 and 17 < d3 < 19
     assert "1 of 2" not in job.label and job.label == "manual, 2 of 3 parts"
@@ -84,7 +85,8 @@ def test_cancel_removes_parts(video, tmp_path, monkeypatch):
     t = time.time()
     e.run_split(job, lambda j: None, lambda l: None)
     assert job.state == e.SplitState.CANCELLED and time.time() - t < 8
-    assert not list((tmp_path / "c").glob("*part*"))
+    assert not list((tmp_path / "c").rglob("*part*"))
+    assert not (tmp_path / "c" / "My stream 100%").exists()      # empty folder removed
 
 
 def test_api_split_flow(video, tmp_path):
@@ -103,7 +105,7 @@ def test_api_split_flow(video, tmp_path):
         time.sleep(0.05)
     j = jobs[0]
     assert j["state"] == "done", j
-    assert j["file_count"] == 2 and j["out_dir"] == str(tmp_path / "dl" / "Splitter")
+    assert j["file_count"] == 2 and j["out_dir"] == str(tmp_path / "dl" / "Splitter" / "My stream 100%")
     assert j["label"] == "manual, 2 of 2 parts"
     a.clear_split_finished()
     assert a.poll()["splits"] == []
@@ -117,3 +119,19 @@ def test_drop_event_paths(video):
     assert a.poll()["dropped"] is None                      # handed over once
     a._on_drop({"domTransfer": {"files": [{"name": "x"}]}})
     assert "Choose a video" in a.poll()["dropped"]["error"]
+
+
+def test_each_split_gets_its_own_folder(video, tmp_path):
+    info = e.probe(str(video))
+    first = e.SplitJob(info=info, out_dir=str(tmp_path / "s"), mode="manual", cuts=[20])
+    e.run_split(first, lambda j: None, lambda l: None)
+    again = e.SplitJob(info=info, out_dir=str(tmp_path / "s"), mode="manual", cuts=[10])
+    e.run_split(again, lambda j: None, lambda l: None)
+    assert first.out_dir == str(tmp_path / "s" / "My stream 100%")
+    assert again.out_dir == str(tmp_path / "s" / "My stream 100% (2)")       # earlier parts kept
+    assert len(list(Path(first.out_dir).iterdir())) == 2 and len(list(Path(again.out_dir).iterdir())) == 2
+
+
+def test_folder_name_is_windows_safe():
+    assert e.folder_name("Stream. .mp4") == "Stream"
+    assert e.folder_name("....mp4") == "Split"

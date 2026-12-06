@@ -114,11 +114,12 @@ _ids = itertools.count(1)
 @dataclass
 class SplitJob:
     info: VideoInfo
-    out_dir: str
+    out_dir: str                             # base folder; parts go into a subfolder named after the video
     mode: str = "size"                       # "size" or "manual"
     max_mb: float = 350
     cuts: list[float] = field(default_factory=list)      # manual cut points (seconds)
     keep: list[int] | None = None                        # manual: 1-based part numbers to keep (None = all)
+    own_folder: bool = True                              # put the parts in <out_dir>/<video name>/
     id: int = field(default_factory=lambda: next(_ids))
     state: SplitState = SplitState.QUEUED
     fraction: float | None = 0.0
@@ -146,9 +147,25 @@ class SplitJob:
                 "file_count": len(self.files), "out_dir": self.out_dir}
 
 
-def _pattern(job: SplitJob) -> Path:
-    stem = Path(job.info.name).stem.replace("%", "%%")
-    return Path(job.out_dir) / f"{stem} - part %02d{job.info.ext}"
+def folder_name(video_name: str) -> str:
+    """A folder name from the video's name (Windows doesn't allow trailing dots or spaces)."""
+    return Path(video_name).stem.rstrip(" .") or "Split"
+
+
+def unique_folder(base: Path, name: str) -> Path:
+    """<base>/<name>, or <name> (2), (3)… if a folder with files in it is already there,
+    so splitting the same video again never overwrites earlier parts."""
+    candidate, n = base / name, 1
+    while candidate.exists() and any(candidate.iterdir()):
+        n += 1
+        candidate = base / f"{name} ({n})"
+    return candidate
+
+
+def _pattern(job: SplitJob) -> str:
+    """ffmpeg's numbered-file pattern. Every literal % in the path (folder too) must be doubled."""
+    literal = str(Path(job.out_dir) / f"{Path(job.info.name).stem} - part ").replace("%", "%%")
+    return literal + "%02d" + job.info.ext.replace("%", "%%")
 
 
 def _part_path(job: SplitJob, n: int) -> Path:
@@ -165,7 +182,7 @@ def _run_segment(job: SplitJob, cuts: list[float], on_change: Callable[[SplitJob
         cmd += ["-segment_times", ",".join(f"{c:.3f}" for c in cuts)]
     if job.info.ext.lower() in (".mp4", ".mov", ".m4v"):
         cmd += ["-segment_format_options", "movflags=+faststart"]
-    cmd += ["-progress", "pipe:1", str(_pattern(job))]
+    cmd += ["-progress", "pipe:1", _pattern(job)]
 
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             creationflags=_NO_WINDOW)
@@ -205,6 +222,9 @@ def _run_segment(job: SplitJob, cuts: list[float], on_change: Callable[[SplitJob
 def run_split(job: SplitJob, on_change: Callable[[SplitJob], None], on_log: Callable[[str], None]) -> None:
     """Run one split to completion. Never raises; the outcome is in job.state / job.error."""
     try:
+        if job.own_folder:
+            job.out_dir = str(unique_folder(Path(job.out_dir), folder_name(job.info.name)))
+            job.own_folder = False              # resolved once; the job now points at its own folder
         Path(job.out_dir).mkdir(parents=True, exist_ok=True)
         job.state = SplitState.RUNNING
         job.detail = "Starting"
@@ -242,9 +262,18 @@ def run_split(job: SplitJob, on_change: Callable[[SplitJob], None], on_log: Call
         on_log(f"Split done: {job.info.name} → {len(job.files)} parts in {job.out_dir}")
     except SplitCancelled:
         job.state, job.detail, job.part = SplitState.CANCELLED, "Cancelled", ""
+        _remove_if_empty(job.out_dir)
     except Exception as e:  # noqa: BLE001
         job.state, job.part = SplitState.FAILED, ""
         job.error = str(e)
         job.detail = job.error.splitlines()[0]
         on_log("Split failed: " + job.error)
+        _remove_if_empty(job.out_dir)
     on_change(job)
+
+
+def _remove_if_empty(folder: str) -> None:
+    try:
+        Path(folder).rmdir()          # only succeeds when the folder is empty
+    except OSError:
+        pass
