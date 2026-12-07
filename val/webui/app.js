@@ -28,7 +28,7 @@ const S = {
   subs: false, meta: true, transcribe: false,
   clip: { from: "", to: "" }, selected: new Set(), openMenu: null,
   settings: {}, models: [], tools: {}, logSeq: 0, expanded: new Set(), showError: new Set(),
-  lastJobs: "", modelsOpen: false, busy: false, activity: {}, lastAct: "{}", modelDl: {},
+  modelsOpen: false, busy: false, activity: {}, lastAct: "{}", modelDl: {},
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -67,6 +67,8 @@ function navigate(page) {
     on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   });
   ["downloader", "splitter", "settings"].forEach((p) => ($(`#page-${p}`).hidden = page !== p));
+  if (page === "downloader" && S.jobsData) renderQueue(S.jobsData);
+  if (page === "splitter" && SP.jobs) renderSplits(SP.jobs);
   if (page === "settings") renderSettings();
 }
 
@@ -237,52 +239,118 @@ function saveClip() {
 function stateClass(j) {
   return { running: "running", processing: "running", transcribing: "running", queued: "", done: "done", failed: "failed", cancelled: "" }[j.state] || "";
 }
-function renderQueue(jobs) {
-  const key = JSON.stringify(jobs) + [...S.expanded] + [...S.showError];
-  if (key === S.lastJobs) return;
-  S.lastJobs = key;
-  const active = jobs.filter((j) => ["queued", "running", "processing", "transcribing"].includes(j.state)).length;
-  $("#queueChip").hidden = !active;
-  $("#queueCount").textContent = `${active} in queue`;
-  if (!jobs.length) {
-    $("#queue").innerHTML = '<div class="empty">Nothing here yet. Paste a link above and press Look up.</div>';
+/* Keyed list rendering. Each row keeps its element between updates: when only its
+   numbers change (progress, speed, item states) the existing element is patched;
+   it is rebuilt only when its structure changes (state, buttons, expanded…).
+   Rebuilding whole lists several times a second was what made the window stutter
+   and could swallow a click on a button that was being replaced. */
+function renderList(container, rows, emptyHTML) {
+  if (!rows.length) {
+    if (container._mode !== "empty") { container.innerHTML = emptyHTML; container._mode = "empty"; container._els = new Map(); }
     return;
   }
-  $("#queue").innerHTML = '<div style="display:flex;flex-direction:column;gap:10px">' + jobs.map((j) => {
-    const live = ["running", "processing", "transcribing"].includes(j.state);
-    const chip = { done: "e", failed: "c", cancelled: "", queued: "" }[j.state] ?? "w";
-    let status = j.state_text;
-    if (j.is_playlist && live) status = j.item || status;
-    const bar = live ? `<div class="bar ${j.fraction == null ? "busy" : ""}"><i style="width:${Math.round((j.fraction || 0) * 100)}%"></i></div>` : "";
-    let meta = j.detail || "";
-    if (live && j.fraction != null && j.state === "running") meta = `${Math.round(j.fraction * 100)}%${meta ? " · " + meta : ""}`;
-    if (j.is_playlist) {
-      const parts = [`${j.done_count} of ${j.items.length} done`];
-      if (j.failed_count) parts.push(`${j.failed_count} failed`);
-      meta = parts.join(" · ") + (meta && live ? " · " + meta : "");
+  if (container._mode !== "rows") {
+    container.innerHTML = '<div class="rows"></div>';
+    container._mode = "rows";
+    container._els = new Map();
+  }
+  const list = container.firstElementChild, els = container._els, seen = new Set();
+  let prev = null;
+  for (const r of rows) {
+    seen.add(r.key);
+    let rec = els.get(r.key);
+    if (!rec || rec.shape !== r.shape) {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = r.html().trim();
+      const el = tmp.firstElementChild;
+      if (rec) rec.el.replaceWith(el);
+      rec = { el, shape: r.shape, sig: null };
+      els.set(r.key, rec);
     }
-    const open = S.expanded.has(j.id);
-    const actions = [];
-    if (j.is_playlist) actions.push(`<button class="btn small" data-expand="${j.id}" aria-expanded="${open}">${open ? "Hide videos" : "Show videos"}${open ? ICON.up : ICON.down}</button>`);
-    if (j.has_files) actions.push(`<button class="btn green" data-show="${j.id}">Show file</button>`);
-    if (j.state === "failed") actions.push(`<button class="btn red" data-why="${j.id}">Why did it fail?</button>`);
-    if (["queued", "running", "processing", "transcribing"].includes(j.state)) actions.push(`<button class="btn red icon" data-cancel="${j.id}" aria-label="Cancel">${ICON.x}</button>`);
-    const items = j.is_playlist && open ? `<div class="job-items">${j.items.map((it) => `
-      <div class="job-item"><span class="dot ${{ done: "e", failed: "c", downloading: "w" }[it.state] || ""}"></span>
-        <span class="n">${it.index}</span><span class="t">${esc(it.title)}</span>
-        <span class="s ${it.state}">${{ waiting: "Waiting", downloading: "Downloading", done: "Done", failed: "Failed" }[it.state]}</span></div>`).join("")}</div>` : "";
-    const err = S.showError.has(j.id) && j.error ? `<div class="error" style="margin:0 12px 12px">${esc(j.error)}</div>` : "";
-    return `<div class="job ${stateClass(j)}">
-      <div class="job-row">
-        <div class="thumb" style="${bgImg(j.thumbnail)}" aria-hidden="true"></div>
-        <div class="job-main">
-          <div class="job-title"><b title="${esc(j.title)}">${esc(j.title)}${j.label ? " · " + esc(j.label) : ""}</b><span class="chip ${chip}">${esc(status)}</span></div>
-          ${bar}
-          ${meta ? `<div class="job-meta">${esc(meta)}</div>` : ""}
-        </div>
-        ${actions.join("")}
-      </div>${items}${err}</div>`;
-  }).join("") + "</div>";
+    if (rec.sig !== r.sig) { r.patch(rec.el); rec.sig = r.sig; }
+    const want = prev ? prev.nextElementSibling : list.firstElementChild;
+    if (want !== rec.el) list.insertBefore(rec.el, want);
+    prev = rec.el;
+  }
+  for (const [k, rec] of els) if (!seen.has(k)) { rec.el.remove(); els.delete(k); }
+}
+
+const LIVE = ["running", "processing", "transcribing"];
+const ITEM_TEXT = { waiting: "Waiting", downloading: "Downloading", done: "Done", failed: "Failed" };
+const ITEM_DOT = { done: "e", failed: "c", downloading: "w" };
+
+function jobView(j) {
+  const live = LIVE.includes(j.state);
+  let status = j.state_text;
+  if (j.is_playlist && live) status = j.item || status;
+  let meta = j.detail || "";
+  if (live && j.fraction != null && j.state === "running") meta = `${Math.round(j.fraction * 100)}%${meta ? " · " + meta : ""}`;
+  if (j.is_playlist) {
+    const parts = [`${j.done_count} of ${j.items.length} done`];
+    if (j.failed_count) parts.push(`${j.failed_count} failed`);
+    meta = parts.join(" · ") + (meta && live ? " · " + meta : "");
+  }
+  return { live, status, meta, open: S.expanded.has(j.id) };
+}
+
+function renderQueue(jobs) {
+  S.jobsData = jobs;
+  const active = jobs.filter((j) => j.state === "queued" || LIVE.includes(j.state)).length;
+  $("#queueChip").hidden = !active;
+  $("#queueCount").textContent = `${active} in queue`;
+  if ($("#page-downloader").hidden) return;           // drawn when the page is opened
+  renderList($("#queue"), jobs.map((j) => {
+    const v = jobView(j);
+    const showErr = S.showError.has(j.id) && !!j.error;
+    return {
+      key: j.id,
+      shape: JSON.stringify([j.state, j.is_playlist, v.open, showErr, j.has_files, j.title, j.label, j.thumbnail, j.items.length]),
+      sig: JSON.stringify([v.status, j.fraction, v.meta, v.open ? j.items.map((i) => i.state).join() : ""]),
+      html: () => {
+        const actions = [];
+        if (j.is_playlist) actions.push(`<button class="btn small" data-expand="${j.id}" aria-expanded="${v.open}">${v.open ? "Hide videos" : "Show videos"}${v.open ? ICON.up : ICON.down}</button>`);
+        if (j.has_files) actions.push(`<button class="btn green" data-show="${j.id}">Show file</button>`);
+        if (j.state === "failed") actions.push(`<button class="btn red" data-why="${j.id}">Why did it fail?</button>`);
+        if (j.state === "queued" || v.live) actions.push(`<button class="btn red icon" data-cancel="${j.id}" aria-label="Cancel">${ICON.x}</button>`);
+        const chip = { done: "e", failed: "c", cancelled: "", queued: "" }[j.state] ?? "w";
+        const items = j.is_playlist && v.open ? `<div class="job-items">${j.items.map((it) => `
+          <div class="job-item"><span class="dot"></span><span class="n">${it.index}</span><span class="t">${esc(it.title)}</span><span class="s"></span></div>`).join("")}</div>` : "";
+        return `<div class="job ${stateClass(j)}">
+          <div class="job-row">
+            <div class="thumb" style="${bgImg(j.thumbnail)}" aria-hidden="true"></div>
+            <div class="job-main">
+              <div class="job-title"><b title="${esc(j.title)}">${esc(j.title)}${j.label ? " · " + esc(j.label) : ""}</b><span class="chip ${chip}" data-f="status"></span></div>
+              ${v.live ? '<div class="bar" data-f="bar"><i></i></div>' : ""}
+              <div class="job-meta" data-f="meta"></div>
+            </div>
+            ${actions.join("")}
+          </div>${items}${showErr ? `<div class="error" style="margin:0 12px 12px">${esc(j.error)}</div>` : ""}</div>`;
+      },
+      patch: (el) => {
+        $('[data-f="status"]', el).textContent = v.status;
+        const meta = $('[data-f="meta"]', el);
+        meta.textContent = v.meta;
+        meta.hidden = !v.meta;
+        const bar = $('[data-f="bar"]', el);
+        if (bar) {
+          bar.classList.toggle("busy", j.fraction == null);
+          bar.firstElementChild.style.setProperty("--p", (j.fraction || 0).toFixed(3));
+        }
+        if (j.is_playlist && v.open) {
+          const rows = el.querySelectorAll(".job-item");
+          j.items.forEach((it, i) => {
+            const row = rows[i];
+            if (!row || row.dataset.state === it.state) return;
+            row.dataset.state = it.state;
+            row.firstElementChild.className = `dot ${ITEM_DOT[it.state] || ""}`;
+            const st = row.lastElementChild;
+            st.className = `s ${it.state}`;
+            st.textContent = ITEM_TEXT[it.state] || it.state;
+          });
+        }
+      },
+    };
+  }), '<div class="empty">Nothing here yet. Paste a link above and press Look up.</div>');
 }
 
 /* ------------------------------------------------------------------ settings */
@@ -290,6 +358,7 @@ function renderSettings() {
   const st = S.settings;
   $("#dlPath").textContent = st.download_dir || "";
   $("#subSwitch").setAttribute("aria-checked", String(!!st.subfolder_per_module));
+  $("#liteSwitch").setAttribute("aria-checked", String(!!st.reduce_effects));
   if (document.activeElement !== $("#subLangs")) $("#subLangs").value = st.sub_langs || "en";
   $("#checkedText").textContent = st.last_checked ? `Last checked ${new Date(st.last_checked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "Never checked";
   renderTools();
@@ -347,7 +416,7 @@ function renderTools() {
     const state = act
       ? `<div class="actbox ${act.text === "Waiting to check" ? "waiting" : ""}" role="status" aria-live="polite">
            <div class="txt"><span class="ring" aria-hidden="true"></span><span>${esc(act.text)}</span></div>
-           <div class="bar ${act.frac == null ? "busy" : ""}"><i style="width:${Math.round((act.frac || 0) * 100)}%"></i></div></div>`
+           <div class="bar ${act.frac == null ? "busy" : ""}"><i style="--p:${(act.frac || 0).toFixed(3)}"></i></div></div>`
       : `<div class="vers"><div><small>Installed</small><b title="${esc((r && r.installed) || "")}">${esc((r && r.installed) || "—")}</b></div><div><small>Latest</small><b title="${esc((r && r.latest) || "")}">${esc((r && r.latest) || "—")}</b></div></div>`;
     const msg = r && r.message ? `<div class="sub">${esc(r.message)}</div>` : "";
     const why = r && !r.can_update && ["update_available", "not_installed"].includes(status) ? `<div class="sub">${esc(r.why_not)}</div>` : "";
@@ -372,7 +441,7 @@ function modelAction(m, anyBusy) {
     const pct = Math.round((dl.frac || 0) * 100);
     return `<div style="display:flex;gap:6px;align-items:center">
       <div class="model-prog" role="status" aria-label="Downloading ${esc(m.name)}: ${pct}%">
-        <span>${pct ? pct + "%" : "Starting…"}</span><div class="bar"><i style="width:${pct}%"></i></div></div>
+        <span>${pct ? pct + "%" : "Starting…"}</span><div class="bar"><i style="--p:${pct / 100}"></i></div></div>
       <button class="btn small red icon" data-cancel-act="model" aria-label="Cancel download" title="Cancel download" style="width:32px;min-height:32px">${ICON.x}</button></div>`;
   }
   const failed = dl.error && dl.name === m.name && !m.downloaded;
@@ -404,9 +473,36 @@ async function checkTools() {
 }
 
 /* ------------------------------------------------------------------ polling */
+/* Polling adapts to what's happening: every 0.4 s while something is downloading,
+   splitting or updating, every 1.5 s when idle, every 5 s while V.A.L is minimised.
+   A new request is never sent while the previous one is still waiting. */
+const POLL = { timer: null, inflight: false, busy: false };
+function isBusy(res) {
+  const jobs = res.jobs || [], splits = res.splits || [];
+  return jobs.some((j) => j.state === "queued" || LIVE.includes(j.state))
+    || splits.some((j) => j.state === "queued" || j.state === "running")
+    || Object.keys(res.activity || {}).length > 0 || !!(res.model_dl && res.model_dl.active);
+}
+function schedulePoll(ms) {
+  clearTimeout(POLL.timer);
+  POLL.timer = setTimeout(pollLoop, ms);
+}
+async function pollLoop() {
+  await poll();
+  schedulePoll(document.hidden ? 5000 : POLL.busy ? 400 : 1500);
+}
 async function poll() {
-  const res = await call("poll", S.logSeq);
+  if (POLL.inflight) { POLL.again = true; return; }    // ask again as soon as the current one returns
+  POLL.inflight = true;
+  let res;
+  try { res = await call("poll", S.logSeq); } finally {
+    POLL.inflight = false;
+    if (POLL.again) { POLL.again = false; schedulePoll(0); }
+  }
   if (!res || !res.jobs) return;
+  const wasBusy = POLL.busy;
+  POLL.busy = isBusy(res);
+  if (POLL.busy && !wasBusy) schedulePoll(400);
   renderQueue(res.jobs);
   renderSplits(res.splits || []);
   if (res.dropped) handleVideoResult(res.dropped);
@@ -415,13 +511,15 @@ async function poll() {
     S.logSeq = res.log[res.log.length - 1].seq;
   }
   const act = JSON.stringify([res.activity || {}, res.model_dl || {}]);
-  const toolsChanged = res.tools && JSON.stringify(res.tools) !== JSON.stringify(S.tools);
-  if (act !== S.lastAct || toolsChanged) {
-    S.lastAct = act; S.activity = res.activity || {}; S.modelDl = res.model_dl || {};
+  const toolsJson = JSON.stringify(res.tools || {});
+  if (act !== S.lastAct || toolsJson !== S.lastTools) {
+    S.lastAct = act; S.lastTools = toolsJson;
+    S.activity = res.activity || {}; S.modelDl = res.model_dl || {};
     if (res.tools) S.tools = res.tools;
     if (!$("#page-settings").hidden) renderTools(); else renderStatusDot();
   }
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) schedulePoll(0); });
 
 /* ------------------------------------------------------------------ events */
 function wireTips() {
@@ -459,8 +557,8 @@ function wire() {
     if (!b) return;
     if (b.dataset.cancel) { await call("cancel", Number(b.dataset.cancel)); poll(); }
     else if (b.dataset.show) call("show_file", Number(b.dataset.show));
-    else if (b.dataset.why) { const id = Number(b.dataset.why); S.showError.has(id) ? S.showError.delete(id) : S.showError.add(id); poll(); }
-    else if (b.dataset.expand) { const id = Number(b.dataset.expand); S.expanded.has(id) ? S.expanded.delete(id) : S.expanded.add(id); poll(); }
+    else if (b.dataset.why) { const id = Number(b.dataset.why); S.showError.has(id) ? S.showError.delete(id) : S.showError.add(id); renderQueue(S.jobsData || []); }
+    else if (b.dataset.expand) { const id = Number(b.dataset.expand); S.expanded.has(id) ? S.expanded.delete(id) : S.expanded.add(id); renderQueue(S.jobsData || []); }
   });
 
   // look-up dialog
@@ -510,6 +608,12 @@ function wire() {
     if (p) { const r = await call("set_setting", "download_dir", p); if (r.ok) { S.settings = r.settings; renderSettings(); toast("Download folder changed"); } }
   });
   $("#openDlBtn").addEventListener("click", () => call("open_folder", "downloads"));
+  $("#liteSwitch").addEventListener("click", async () => {
+    const on = !S.settings.reduce_effects;
+    document.body.classList.toggle("lite", on);          // instant; saved below
+    const r = await call("set_setting", "reduce_effects", on);
+    if (r.ok) { S.settings = r.settings; renderSettings(); }
+  });
   $("#subSwitch").addEventListener("click", async () => {
     const r = await call("set_setting", "subfolder_per_module", !S.settings.subfolder_per_module);
     if (r.ok) { S.settings = r.settings; renderSettings(); }
@@ -745,27 +849,42 @@ async function startSplit() {
 }
 
 function renderSplits(jobs) {
-  const key = JSON.stringify(jobs);
-  if (key === SP.last) return;
-  SP.last = key;
+  SP.jobs = jobs;
   const active = jobs.filter((j) => ["queued", "running"].includes(j.state)).length;
   $("#splitChip").hidden = !active;
   $("#splitCount").textContent = `${active} splitting`;
-  if (!jobs.length) { $("#splits").innerHTML = '<div class="empty">No splits yet. Drop a video above to start.</div>'; return; }
-  $("#splits").innerHTML = '<div style="display:flex;flex-direction:column;gap:10px">' + jobs.map((j) => {
+  if ($("#page-splitter").hidden) return;
+  renderList($("#splits"), jobs.map((j) => {
     const live = j.state === "running";
-    const chip = { done: "e", failed: "c", cancelled: "", queued: "" }[j.state] ?? "w";
-    const actions = [];
-    if (j.has_files) actions.push(`<button class="btn green" data-split-show="${j.id}">Show files</button>`);
-    if (["queued", "running"].includes(j.state)) actions.push(`<button class="btn red icon" data-split-cancel="${j.id}" aria-label="Cancel">${ICON.x}</button>`);
-    return `<div class="job ${{ running: "running", done: "done", failed: "failed" }[j.state] || ""}"><div class="job-row">
-      <div class="thumb" aria-hidden="true" style="background:linear-gradient(140deg,#1E5848,#3B2A66)"></div>
-      <div class="job-main">
-        <div class="job-title"><b title="${esc(j.title)}">${esc(j.title)} · ${esc(j.label)}</b><span class="chip ${chip}">${esc(live && j.part ? j.part : j.state_text)}</span></div>
-        ${live ? `<div class="bar"><i style="width:${Math.round((j.fraction || 0) * 100)}%"></i></div>` : ""}
-        <div class="job-meta">${esc(j.state === "failed" ? j.error.split("\n")[0] : live ? `${Math.round((j.fraction || 0) * 100)}%${j.detail && j.detail !== "Starting" ? " · " + j.detail : ""}` : j.detail)}${j.state === "done" ? " · " + esc(j.out_dir) : ""}</div>
-      </div>${actions.join("")}</div></div>`;
-  }).join("") + "</div>";
+    const pct = Math.round((j.fraction || 0) * 100);
+    const status = live && j.part ? j.part : j.state_text;
+    const meta = (j.state === "failed" ? j.error.split("\n")[0] : live ? `${pct}%${j.detail && j.detail !== "Starting" ? " · " + j.detail : ""}` : j.detail)
+      + (j.state === "done" ? " · " + j.out_dir : "");
+    return {
+      key: j.id,
+      shape: JSON.stringify([j.state, j.has_files, j.title, j.label]),
+      sig: JSON.stringify([status, pct, meta]),
+      html: () => {
+        const chip = { done: "e", failed: "c", cancelled: "", queued: "" }[j.state] ?? "w";
+        const actions = [];
+        if (j.has_files) actions.push(`<button class="btn green" data-split-show="${j.id}">Show files</button>`);
+        if (["queued", "running"].includes(j.state)) actions.push(`<button class="btn red icon" data-split-cancel="${j.id}" aria-label="Cancel">${ICON.x}</button>`);
+        return `<div class="job ${{ running: "running", done: "done", failed: "failed" }[j.state] || ""}"><div class="job-row">
+          <div class="thumb" aria-hidden="true" style="background:linear-gradient(140deg,#1E5848,#3B2A66)"></div>
+          <div class="job-main">
+            <div class="job-title"><b title="${esc(j.title)}">${esc(j.title)} · ${esc(j.label)}</b><span class="chip ${chip}" data-f="status"></span></div>
+            ${live ? '<div class="bar" data-f="bar"><i></i></div>' : ""}
+            <div class="job-meta" data-f="meta"></div>
+          </div>${actions.join("")}</div></div>`;
+      },
+      patch: (el) => {
+        $('[data-f="status"]', el).textContent = status;
+        $('[data-f="meta"]', el).textContent = meta;
+        const bar = $('[data-f="bar"]', el);
+        if (bar) bar.firstElementChild.style.setProperty("--p", pct / 100);
+      },
+    };
+  }), '<div class="empty">No splits yet. Drop a video above to start.</div>');
 }
 
 function wireSplitter() {
@@ -873,6 +992,7 @@ async function start() {
   S.api = window.pywebview.api;
   const init = await call("init");
   S.settings = init.settings || {};
+  document.body.classList.toggle("lite", !!S.settings.reduce_effects);
   S.models = init.models || [];
   S.tools = init.tools || {};
   const ui = S.settings.downloader || {};
@@ -892,7 +1012,7 @@ async function start() {
   }
   renderStatusDot();
   poll();
-  setInterval(poll, 400);
+  pollLoop();
 }
 wire();
 window.addEventListener("pywebviewready", start);

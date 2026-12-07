@@ -25,6 +25,10 @@ from typing import Callable
 from val.tools.components import find_tool
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# ffmpeg runs at "below normal" priority on Windows, so a split never makes the rest of the PC
+# (or V.A.L's window) feel sluggish; when nothing else needs the CPU it still runs at full speed.
+_BELOW_NORMAL = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+_FLAGS = _NO_WINDOW | _BELOW_NORMAL
 SAFETY = 0.95          # aim a little under the limit, since cuts land on keyframes
 MAX_ATTEMPTS = 6
 
@@ -64,7 +68,7 @@ def probe(path: str) -> VideoInfo:
     if not p.is_file():
         raise RuntimeError(f"Can't find {path}")
     out = subprocess.run([_tool("ffprobe"), "-v", "error", "-print_format", "json", "-show_format",
-                          "-show_streams", str(p)], capture_output=True, text=True, creationflags=_NO_WINDOW,
+                          "-show_streams", str(p)], capture_output=True, text=True, creationflags=_FLAGS,
                          timeout=60)
     if out.returncode != 0:
         raise RuntimeError("This file couldn't be read as a video.")
@@ -172,29 +176,33 @@ def _part_path(job: SplitJob, n: int) -> Path:
     return Path(job.out_dir) / f"{Path(job.info.name).stem} - part {n:02d}{job.info.ext}"
 
 
-def _run_segment(job: SplitJob, cuts: list[float], on_change: Callable[[SplitJob], None]) -> list[Path]:
-    """One ffmpeg pass that writes every part. Returns the part files in order."""
-    n = len(cuts) + 1
-    cmd = [_tool("ffmpeg"), "-hide_banner", "-nostats", "-y", "-i", job.info.path,
+def _segment(job: SplitJob, src: str, duration: float, pattern: str, expected: list[Path], cuts: list[float],
+             on_change: Callable[[SplitJob], None], span: tuple[float, float] = (0.0, 1.0),
+             label: Callable[[float], str] | None = None) -> list[Path]:
+    """One ffmpeg pass (stream copy, no re-encoding) that cuts `src` at `cuts` into `expected` files.
+
+    Each part is written exactly once. (An earlier version asked ffmpeg to move each MP4's index to the
+    front afterwards, which rewrote every part a second time: nearly double the disk work, for a feature
+    only web streaming needs.)"""
+    cmd = [_tool("ffmpeg"), "-hide_banner", "-nostats", "-y", "-i", src,
            "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
            "-f", "segment", "-segment_start_number", "1", "-reset_timestamps", "1"]
     if cuts:
         cmd += ["-segment_times", ",".join(f"{c:.3f}" for c in cuts)]
-    if job.info.ext.lower() in (".mp4", ".mov", ".m4v"):
-        cmd += ["-segment_format_options", "movflags=+faststart"]
-    cmd += ["-progress", "pipe:1", _pattern(job)]
+    cmd += ["-progress", "pipe:1", pattern]
 
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            creationflags=_NO_WINDOW)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=_FLAGS)
     err: list[str] = []
     threading.Thread(target=lambda: err.extend(proc.stderr), daemon=True).start()   # type: ignore[arg-type]
 
     def stop_on_cancel():
-        job.cancel_event.wait()
-        if proc.poll() is None:
-            proc.terminate()
+        while proc.poll() is None:                 # ends with ffmpeg, so no thread is left behind
+            if job.cancel_event.wait(0.25):
+                proc.terminate()
+                return
     threading.Thread(target=stop_on_cancel, daemon=True).start()
 
+    lo, hi = span
     assert proc.stdout is not None
     for line in proc.stdout:
         if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
@@ -202,21 +210,81 @@ def _run_segment(job: SplitJob, cuts: list[float], on_change: Callable[[SplitJob
                 t = int(line.split("=", 1)[1]) / 1_000_000
             except ValueError:
                 continue
-            job.fraction = max(0.0, min(t / job.info.duration, 1.0))
-            job.part = f"Part {sum(1 for c in cuts if c <= t) + 1} of {n}"
+            job.fraction = lo + (hi - lo) * max(0.0, min(t / duration, 1.0))
+            if label:
+                job.part = label(t)
             on_change(job)
     code = proc.wait()
-    paths = [_part_path(job, i) for i in range(1, n + 1)]
     if job.cancel_event.is_set():
-        for p in paths:
+        for p in expected:
             p.unlink(missing_ok=True)
         raise SplitCancelled()
     if code != 0:
-        for p in paths:
+        for p in expected:
             p.unlink(missing_ok=True)
         tail = [l.strip() for l in err if l.strip()][-3:]
         raise RuntimeError("ffmpeg couldn't split this file." + (f"\n\n{chr(10).join(tail)}" if tail else ""))
-    return [p for p in paths if p.exists()]
+    return [p for p in expected if p.exists()]
+
+
+def _run_segment(job: SplitJob, cuts: list[float], on_change: Callable[[SplitJob], None]) -> list[Path]:
+    """Cut the whole video at `cuts` into <name> - part 01, 02, …"""
+    n = len(cuts) + 1
+    return _segment(job, job.info.path, job.info.duration, _pattern(job),
+                    [_part_path(job, i) for i in range(1, n + 1)], cuts, on_change,
+                    label=lambda t: f"Part {sum(1 for c in cuts if c <= t) + 1} of {n}")
+
+
+def _fix_oversized(job: SplitJob, files: list[Path], limit: float, on_change, on_log) -> list[Path]:
+    """Split just the parts that came out too big, instead of redoing the whole video.
+    Bitrate isn't even, so the occasional part lands over the limit; re-cutting only that
+    part costs a few hundred MB of disk work instead of the full recording again."""
+    for _ in range(MAX_ATTEMPTS):
+        big = [f for f in files if f.stat().st_size > limit]
+        if not big:
+            return files
+        result: list[Path] = []
+        for f in files:
+            size = f.stat().st_size
+            if size <= limit:
+                result.append(f)
+                continue
+            pieces = max(2, math.ceil(size / (limit * SAFETY)))
+            on_log(f"{f.name} came out at {size / 1048576:.1f} MB; cutting it into {pieces}.")
+            job.detail = "Making an oversized part smaller"
+            dur = probe(str(f)).duration
+            tmp_dir = Path(job.out_dir) / ".val-resplit"
+            tmp_dir.mkdir(exist_ok=True)
+            expected = [tmp_dir / f"{f.stem} {i:02d}{f.suffix}" for i in range(1, pieces + 1)]
+            pattern = str(tmp_dir / f"{f.stem} ").replace("%", "%%") + "%02d" + f.suffix.replace("%", "%%")
+            subs = _segment(job, str(f), dur, pattern, expected, even_cuts(dur, pieces), on_change,
+                            span=(job.fraction or 0.99, 0.99))
+            f.unlink()
+            result.extend(subs)
+        files = result
+    if any(f.stat().st_size > limit for f in files):
+        raise RuntimeError("Couldn't get every part under the size limit. Try a larger size.")
+    return files
+
+
+def _renumber(job: SplitJob, files: list[Path]) -> list[Path]:
+    """Give the parts their final names, part 01, 02, … in order (two steps, so no name is overwritten)."""
+    staged = []
+    for i, f in enumerate(files):
+        tmp = f.with_name(f".val-tmp-{i:04d}{f.suffix}")
+        f.replace(tmp)
+        staged.append(tmp)
+    final = []
+    for i, tmp in enumerate(staged, 1):
+        dest = _part_path(job, i)
+        tmp.replace(dest)
+        final.append(dest)
+    tmp_dir = Path(job.out_dir) / ".val-resplit"
+    if tmp_dir.exists():
+        for leftover in tmp_dir.iterdir():
+            leftover.unlink()
+        tmp_dir.rmdir()
+    return final
 
 
 def run_split(job: SplitJob, on_change: Callable[[SplitJob], None], on_log: Callable[[str], None]) -> None:
@@ -232,19 +300,9 @@ def run_split(job: SplitJob, on_change: Callable[[SplitJob], None], on_log: Call
         if job.mode == "size":
             limit = job.max_mb * 1024 * 1024
             n = plan_count(job.info.size, job.max_mb)
-            for attempt in range(MAX_ATTEMPTS):
-                files = _run_segment(job, even_cuts(job.info.duration, n), on_change)
-                biggest = max((f.stat().st_size for f in files), default=0)
-                if biggest <= limit or n >= 999:
-                    break
-                on_log(f"A part came out at {biggest / 1048576:.1f} MB, over {job.max_mb:g} MB. Splitting into more parts.")
-                for f in files:
-                    f.unlink(missing_ok=True)
-                n = max(n + 1, math.ceil(n * biggest / (limit * SAFETY)))
-                job.detail = f"Re-planning: {n} parts"
-                on_change(job)
-            else:
-                raise RuntimeError("Couldn't get every part under the size limit. Try a larger size.")
+            files = _run_segment(job, even_cuts(job.info.duration, n), on_change)
+            if any(f.stat().st_size > limit for f in files):
+                files = _renumber(job, _fix_oversized(job, files, limit, on_change, on_log))
         else:
             files = _run_segment(job, sorted(job.cuts), on_change)
             if job.keep is not None:

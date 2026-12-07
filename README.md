@@ -56,6 +56,16 @@ makes `<name> (2)` instead of overwriting. Without re-encoding a cut can only ha
 on the nearest keyframe at or after the chosen time (usually within a second or two).
 The preview plays MP4 (H.264) and WebM; other formats still split, you just type the times.
 
+## Performance
+
+- Downloads (yt-dlp, and Whisper transcripts after them) run in a separate background process, so a busy
+  download can't slow the window down. If that process ever crashes, the job is marked failed and a fresh one
+  starts for the next download.
+- yt-dlp is loaded in the background at startup, so the first Look up doesn't stall.
+- The window asks for updates every 0.4 s only while something is running, every 1.5 s when idle, and every
+  5 s while minimised. List rows are updated in place instead of being rebuilt.
+- **Settings > Appearance > Reduce visual effects** turns off blur, glows and animations for slower PCs.
+
 ## Where things go
 
 ```

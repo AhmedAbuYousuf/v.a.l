@@ -135,3 +135,34 @@ def test_each_split_gets_its_own_folder(video, tmp_path):
 def test_folder_name_is_windows_safe():
     assert e.folder_name("Stream. .mp4") == "Stream"
     assert e.folder_name("....mp4") == "Split"
+
+
+def test_parts_are_written_once_no_faststart_rewrite(video, tmp_path, monkeypatch):
+    calls = []
+    real = subprocess.Popen
+
+    def spy(cmd, **kw):
+        calls.append(cmd)
+        return real(cmd, **kw)
+    monkeypatch.setattr(e.subprocess, "Popen", spy)
+    info = e.probe(str(video))
+    job = e.SplitJob(info=info, out_dir=str(tmp_path / "f"), mode="manual", cuts=[20])
+    e.run_split(job, lambda j: None, lambda l: None)
+    assert job.state == e.SplitState.DONE
+    assert not any("faststart" in " ".join(c) for c in calls)
+
+
+def test_only_oversized_parts_are_recut(video, tmp_path, monkeypatch):
+    monkeypatch.setattr(e, "SAFETY", 1.15)          # aim too high so parts land over the limit
+    info = e.probe(str(video))
+    limit_mb = round(info.size / 1048576 / 3, 3)
+    logs = []
+    job = e.SplitJob(info=info, out_dir=str(tmp_path / "o"), mode="size", max_mb=limit_mb)
+    e.run_split(job, lambda j: None, logs.append)
+    assert job.state == e.SplitState.DONE, job.error
+    assert any("cutting it into" in l for l in logs)
+    assert all(Path(f).stat().st_size <= limit_mb * 1048576 for f in job.files)
+    names = [Path(f).name for f in job.files]
+    assert names == [f"My stream 100% - part {i:02d}.mp4" for i in range(1, len(names) + 1)]
+    assert abs(sum(e.probe(f).duration for f in job.files) - info.duration) < 0.8
+    assert sorted(p.name for p in Path(job.out_dir).iterdir()) == sorted(names)   # no temp files left

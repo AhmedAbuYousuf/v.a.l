@@ -19,4 +19,7 @@ def run(debug: bool = False) -> None:
                                    min_size=(980, 680), background_color="#0B0912")
     api._attach(window)
     window.events.loaded += api._setup_drop
-    webview.start(debug=debug)
+    try:
+        webview.start(debug=debug)
+    finally:
+        api._downloads.stop()

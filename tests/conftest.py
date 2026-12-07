@@ -1,0 +1,9 @@
+import pytest
+
+from val.app import api as api_mod
+
+
+@pytest.fixture(autouse=True)
+def _downloads_in_process(monkeypatch):
+    """Most tests fake yt-dlp inside this process, so run downloads here instead of in the worker process."""
+    monkeypatch.setattr(api_mod.Api, "PROCESS_DOWNLOADS", False)

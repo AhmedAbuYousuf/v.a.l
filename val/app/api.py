@@ -24,6 +24,7 @@ from val.modules.downloader import engine
 from val.modules.downloader.engine import Job, JobState
 from val.modules.downloader.options import DownloadOptions, OptionsError, validate
 from val.modules.downloader.transcribe import transcribe_job
+from val.app.workers import DownloadWorker
 from val.modules.splitter import engine as splitter
 from val.modules.splitter.engine import SplitJob, SplitState
 from val.tools import whisper_models
@@ -51,6 +52,10 @@ def open_path(path: Path) -> None:
 
 
 class Api:
+    # Downloads run in a separate worker process in the real app (see val/app/workers.py).
+    # Tests switch this off so they can fake yt-dlp inside the test process.
+    PROCESS_DOWNLOADS = True
+
     def __init__(self, settings: Settings | None = None):
         self._settings = settings or Settings()
         self._components = {c.key: c for c in default_components(self._settings)}
@@ -72,8 +77,20 @@ class Api:
         self._split_order: list[int] = []
         self._split_work: queue.Queue = queue.Queue()
         self._dropped: dict | None = None
+        self._downloads = DownloadWorker(self._say, use_process=self.PROCESS_DOWNLOADS)
         threading.Thread(target=self._worker, daemon=True).start()
         threading.Thread(target=self._split_worker, daemon=True).start()
+        if self.PROCESS_DOWNLOADS:
+            threading.Thread(target=self._warm_up, daemon=True).start()
+
+    def _warm_up(self) -> None:
+        """Pay the slow one-time costs in the background at startup, not on the first click:
+        start the download worker, and load yt-dlp here too for Look up."""
+        try:
+            self._downloads.start()
+            import yt_dlp  # noqa: F401
+        except Exception:  # noqa: BLE001
+            pass
 
     def _attach(self, window) -> None:
         """Called by the launcher; not part of the JS API (leading underscore)."""
@@ -128,6 +145,7 @@ class Api:
         return {"download_dir": str(download_dir(s)), "subfolder_per_module": s.get("subfolder_per_module", True),
                 "ytdlp_channel": s.get("ytdlp_channel", "stable"), "sub_langs": s.get("sub_langs", "en"),
                 "whisper_model": s.get("whisper_model", "small"), "last_checked": s.get("last_checked"),
+                "reduce_effects": bool(s.get("reduce_effects", False)),
                 "downloader": s.get("downloader_ui") or {}}
 
     # ------------------------------------------------------------------ start-up
@@ -137,7 +155,7 @@ class Api:
     # ------------------------------------------------------------------ settings
     def set_setting(self, key: str, value) -> dict:
         allowed = {"download_dir", "subfolder_per_module", "ytdlp_channel", "sub_langs", "whisper_model",
-                   "downloader_ui"}
+                   "downloader_ui", "reduce_effects"}
         if key not in allowed:
             return {"ok": False, "error": f"Unknown setting {key}"}
         self._settings.set(key, value)
@@ -250,13 +268,14 @@ class Api:
             if job.cancelled:
                 job.state, job.detail = JobState.CANCELLED, "Cancelled"
                 continue
-            engine.run_job(job, on_change=lambda j: None, on_log=self._say, transcriber=transcribe_job)
+            self._downloads.run(job)
             self._say(f"{job.state.value}: {job.title}" + (f" — {job.detail}" if job.detail else ""))
 
     def cancel(self, job_id: int) -> None:
         job = self._jobs.get(int(job_id))
         if job and job.state not in FINISHED:
             job.cancel()
+            self._downloads.cancel(job.id)
             if job.state == JobState.QUEUED:
                 job.state, job.detail = JobState.CANCELLED, "Cancelled"
 

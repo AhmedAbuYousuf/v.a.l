@@ -6,7 +6,7 @@
 <title>V.A.L</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=202612061644">
+<link rel="stylesheet" href="app.css?v=202612062316">
 </head>
 <body>
 <div class="glow w" aria-hidden="true"></div>
@@ -143,6 +143,19 @@
       <div id="toolRows"></div>
     </section>
 
+    <section class="section glass" aria-labelledby="look-h">
+      <div>
+        <h2 id="look-h">Appearance</h2>
+        <div class="sub">If V.A.L feels slow on this PC, turning effects off makes it much lighter to draw.</div>
+      </div>
+      <div class="setrow">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500">Reduce visual effects</div>
+          <div class="sub">Turns off the glass blur, background glows and animations. Everything else stays the same.</div>
+        </div>
+        <button class="switch" role="switch" id="liteSwitch" aria-checked="false" aria-label="Reduce visual effects"></button>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -274,6 +287,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="tip" id="tip" role="tooltip" hidden></div>
 
-<script src="app.js?v=202612061644"></script>
+<script src="app.js?v=202612062316"></script>
 </body>
 </html>
