@@ -19,7 +19,8 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
-from val.config import Settings, download_dir, models_dir
+from val.config import Settings, app_home, download_dir, models_dir
+from val.modules.share.service import ShareService, human
 from val.modules.downloader import engine
 from val.modules.downloader.engine import Job, JobState
 from val.modules.downloader.options import DownloadOptions, OptionsError, validate
@@ -55,6 +56,9 @@ class Api:
     # Downloads run in a separate worker process in the real app (see val/app/workers.py).
     # Tests switch this off so they can fake yt-dlp inside the test process.
     PROCESS_DOWNLOADS = True
+    # Share (LocalSend) starts with the app when "Visible on the network when V.A.L starts" is on.
+    # Tests switch this off so they never open network ports by accident.
+    AUTO_START_SHARE = True
 
     def __init__(self, settings: Settings | None = None):
         self._settings = settings or Settings()
@@ -78,6 +82,12 @@ class Api:
         self._split_work: queue.Queue = queue.Queue()
         self._dropped: dict | None = None
         self._downloads = DownloadWorker(self._say, use_process=self.PROCESS_DOWNLOADS)
+        self._page = "downloader"
+        self._share = ShareService(self._settings, app_home() / "share",
+                                   lambda: download_dir(self._settings, "LocalSend"), self._say)
+        self._share_items: list[dict] = []      # what's queued on the Share page's "What to send"
+        if self.AUTO_START_SHARE and self._settings.get("share_visible_at_start", True):
+            threading.Thread(target=self._share.start, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
         threading.Thread(target=self._split_worker, daemon=True).start()
         if self.PROCESS_DOWNLOADS:
@@ -106,9 +116,17 @@ class Api:
         except Exception as e:  # noqa: BLE001 — older pywebview: the Choose button still works
             self._say(f"Drag and drop isn't available here ({e}). Use Choose a video.")
 
+    def set_page(self, page: str) -> None:
+        """The UI says which page is showing, so a dropped file goes to the right module."""
+        self._page = str(page)
+
     def _on_drop(self, event: dict) -> None:
         files = ((event or {}).get("dataTransfer") or (event or {}).get("domTransfer") or {}).get("files") or []
         if not files:
+            return
+        if self._page == "share":
+            paths = [f.get("pywebviewFullPath") if isinstance(f, dict) else f for f in files]
+            self._add_share_paths([p for p in paths if p])
             return
         f = files[0]
         path = f.get("pywebviewFullPath") if isinstance(f, dict) else f
@@ -146,7 +164,12 @@ class Api:
                 "ytdlp_channel": s.get("ytdlp_channel", "stable"), "sub_langs": s.get("sub_langs", "en"),
                 "whisper_model": s.get("whisper_model", "small"), "last_checked": s.get("last_checked"),
                 "reduce_effects": bool(s.get("reduce_effects", False)),
-                "downloader": s.get("downloader_ui") or {}}
+                "share_alias": self._share.alias, "share_visible_at_start": bool(s.get("share_visible_at_start", True)),
+                "share_pin_on": bool(s.get("share_pin_on", False)), "share_pin": str(s.get("share_pin") or ""),
+                "share_auto_accept": bool(s.get("share_auto_accept", True)),
+                "share_trusted": len(s.get("share_trusted") or {}),
+                "share_folder": str(download_dir(s, "LocalSend")),
+                "downloader": s.get("downloader_ui") or {}, "settings_open": s.get("settings_open") or {}}
 
     # ------------------------------------------------------------------ start-up
     def init(self) -> dict:
@@ -155,10 +178,24 @@ class Api:
     # ------------------------------------------------------------------ settings
     def set_setting(self, key: str, value) -> dict:
         allowed = {"download_dir", "subfolder_per_module", "ytdlp_channel", "sub_langs", "whisper_model",
-                   "downloader_ui", "reduce_effects"}
+                   "downloader_ui", "reduce_effects", "share_alias", "share_visible_at_start", "share_pin_on",
+                   "share_pin", "share_auto_accept", "settings_open"}
         if key not in allowed:
             return {"ok": False, "error": f"Unknown setting {key}"}
+        if key == "share_alias":
+            value = " ".join(str(value or "").split())[:40]
+            if not value:
+                return {"ok": False, "error": "Give this PC a name."}
+        if key == "share_pin":
+            value = str(value or "").strip()
+            if not (4 <= len(value) <= 12 and value.isdigit()):
+                return {"ok": False, "error": "Use 4 to 12 digits for the PIN."}
+        if key == "share_pin_on" and value and not str(self._settings.get("share_pin") or "").isdigit():
+            import secrets
+            self._settings.set("share_pin", f"{secrets.randbelow(1000000):06d}")
         self._settings.set(key, value)
+        if key == "share_alias":
+            self._share.renamed()
         return {"ok": True, "settings": self._settings_dict()}
 
     def browse_folder(self) -> str | None:
@@ -298,7 +335,8 @@ class Api:
             splits = [self._splits[j].snapshot() for j in reversed(self._split_order)]
             dropped, self._dropped = self._dropped, None
         return {"jobs": jobs, "log": log, "tools": self._tool_results, "busy_tool": self._busy_tool,
-                "activity": activity, "model_dl": dict(self._model_dl), "splits": splits, "dropped": dropped}
+                "activity": activity, "model_dl": dict(self._model_dl), "splits": splits, "dropped": dropped,
+                "share": self.share_state()}
 
     # ------------------------------------------------------------------ tools & updates
     def _result_dict(self, key: str, res) -> dict:
@@ -506,3 +544,137 @@ class Api:
 
     def splitter_settings(self) -> dict:
         return {"ui": self._settings.get("splitter_ui") or {}, "val_folder": str(download_dir(self._settings, "Splitter"))}
+
+    # ------------------------------------------------------------------ share (LocalSend)
+    def share_state(self) -> dict:
+        snap = self._share.snapshot()
+        items = list(self._share_items)
+        snap["items"] = [{"name": i["name"], "size": human(i["size"]), "kind": i["kind"],
+                          "count": i["count"]} for i in items]
+        snap["items_total"] = human(sum(i["size"] for i in items))
+        snap["busy"] = self._share.busy()
+        return snap
+
+    def share_set_visible(self, on: bool) -> dict:
+        if on:
+            res = self._share.start()
+        else:
+            self._share.stop()
+            res = {"ok": True}
+        res["share"] = self.share_state()
+        return res
+
+    def share_refresh(self) -> None:
+        self._share.refresh()
+
+    def share_add_device(self, address: str) -> dict:
+        return self._share.add_by_ip(address)
+
+    def _add_share_paths(self, paths) -> int:
+        added = 0
+        have = {i["path"] for i in self._share_items}
+        for raw in paths:
+            p = Path(raw)
+            if not p.exists() or str(p) in have:
+                continue
+            if p.is_dir():
+                files = [f for f in p.rglob("*") if f.is_file()]
+                item = {"path": str(p), "name": p.name, "size": sum(f.stat().st_size for f in files),
+                        "kind": "folder", "count": len(files)}
+            else:
+                item = {"path": str(p), "name": p.name, "size": p.stat().st_size,
+                        "kind": (p.suffix[1:5].upper() or "FILE"), "count": 1}
+            self._share_items.append(item)
+            have.add(str(p))
+            added += 1
+        return added
+
+    def _pick(self, folder: bool):
+        if not self._window:
+            return []
+        import webview
+        fd = getattr(webview, "FileDialog", None)
+        kind = (getattr(fd, "FOLDER", None) or getattr(webview, "FOLDER_DIALOG")) if folder else \
+            (getattr(fd, "OPEN", None) or getattr(webview, "OPEN_DIALOG"))
+        picked = self._window.create_file_dialog(kind, allow_multiple=not folder)
+        if not picked:
+            return []
+        return list(picked) if isinstance(picked, (list, tuple)) else [picked]
+
+    def share_choose_files(self) -> dict:
+        self._add_share_paths(self._pick(False))
+        return self.share_state()
+
+    def share_choose_folder(self) -> dict:
+        self._add_share_paths(self._pick(True))
+        return self.share_state()
+
+    def share_remove_item(self, index: int) -> dict:
+        i = int(index)
+        if 0 <= i < len(self._share_items):
+            self._share_items.pop(i)
+        return self.share_state()
+
+    def share_clear_items(self) -> dict:
+        self._share_items.clear()
+        return self.share_state()
+
+    def _share_files(self) -> list[tuple[Path, str]]:
+        out = []
+        for item in self._share_items:
+            p = Path(item["path"])
+            if p.is_dir():
+                for f in sorted(p.rglob("*")):
+                    if f.is_file():
+                        out.append((f, (Path(p.name) / f.relative_to(p)).as_posix()))
+            elif p.exists():
+                out.append((p, p.name))
+        return out
+
+    def share_send(self, fingerprint: str, text: str | None = None) -> dict:
+        if text is not None:
+            return self._share.send(fingerprint, None, text)
+        files = self._share_files()
+        if not files:
+            return {"ok": False, "error": "Add something to send first."}
+        res = self._share.send(fingerprint, files)
+        if res.get("ok"):
+            self._share_items.clear()
+        return res
+
+    def share_pin(self, tid: int, pin: str) -> dict:
+        return self._share.send_pin(tid, pin)
+
+    def share_cancel(self, tid: int) -> None:
+        self._share.cancel(tid)
+
+    def share_retry(self, tid: int) -> dict:
+        return self._share.retry(tid)
+
+    def share_respond(self, accept: bool, trust: bool = False) -> dict:
+        return self._share.respond(bool(accept), bool(trust))
+
+    def share_clear_finished(self) -> None:
+        self._share.clear_finished()
+
+    def share_show(self, tid: int | None = None) -> None:
+        folder = self._share.folder_of(tid) if tid is not None else None
+        open_path(folder or download_dir(self._settings, "LocalSend"))
+
+    def share_copy(self, tid: int) -> dict:
+        text = self._share.text_of(tid)
+        try:
+            import tkinter
+            r = tkinter.Tk()
+            r.withdraw()
+            r.clipboard_clear()
+            r.clipboard_append(text)
+            r.update()
+            r.destroy()
+            return {"ok": True, "text": text}
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "text": text}
+
+    def share_forget_trusted(self) -> dict:
+        self._settings.set("share_trusted", {})
+        return {"ok": True, "settings": self._settings_dict()}

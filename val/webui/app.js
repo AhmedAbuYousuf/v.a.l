@@ -28,7 +28,7 @@ const S = {
   subs: false, meta: true, transcribe: false,
   clip: { from: "", to: "" }, selected: new Set(), openMenu: null,
   settings: {}, models: [], tools: {}, logSeq: 0, expanded: new Set(), showError: new Set(),
-  modelsOpen: false, busy: false, activity: {}, lastAct: "{}", modelDl: {},
+  modelsOpen: false, busy: false, activity: {}, lastAct: "{}", modelDl: {}, page: "downloader",
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -66,9 +66,12 @@ function navigate(page) {
     b.classList.toggle("active", on);
     on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   });
-  ["downloader", "splitter", "settings"].forEach((p) => ($(`#page-${p}`).hidden = page !== p));
+  ["downloader", "splitter", "share", "settings"].forEach((p) => ($(`#page-${p}`).hidden = page !== p));
+  S.page = page;
+  call("set_page", page);                    // so a file dropped on the window goes to this page's module
   if (page === "downloader" && S.jobsData) renderQueue(S.jobsData);
   if (page === "splitter" && SP.jobs) renderSplits(SP.jobs);
+  if (page === "share") { SH.sig = {}; if (SH.data) renderShare(SH.data); }
   if (page === "settings") renderSettings();
 }
 
@@ -354,7 +357,43 @@ function renderQueue(jobs) {
 }
 
 /* ------------------------------------------------------------------ settings */
+const SEC_DEFAULT = { dl: true, tl: true, sh: true, lk: true };
+function renderSections() {
+  const open = Object.assign({}, SEC_DEFAULT, S.settings.settings_open || {});
+  $$("section.coll").forEach((sec) => {
+    const on = !!open[sec.dataset.sec];
+    sec.classList.toggle("open", on);
+    $(".coll-btn", sec).setAttribute("aria-expanded", String(on));
+  });
+  const st = S.settings, tools = Object.values(S.tools || {});
+  const updates = tools.filter((t) => t.status === "update_available").length;
+  const missing = tools.filter((t) => t.status === "not_installed" || t.status === "error").length;
+  $("#dlSum").textContent = (st.download_dir || "").split(/[\\/]/).filter(Boolean).pop() || "downloads";
+  $("#tlSum").textContent = !tools.length ? "Not checked yet" : missing ? `${missing} need attention` : updates ? `${updates} update${updates > 1 ? "s" : ""} available` : "All up to date";
+  $("#shSum").textContent = (SH.data && SH.data.visible ? "Visible as " : "Hidden · ") + (st.share_alias || "") + (st.share_pin_on ? " · PIN on" : "");
+  $("#lkSum").textContent = st.reduce_effects ? "Effects reduced" : "Full effects";
+}
+
+function renderShareSettings() {
+  const st = S.settings;
+  if (document.activeElement !== $("#shAlias")) $("#shAlias").value = st.share_alias || "";
+  $("#shStart").setAttribute("aria-checked", String(!!st.share_visible_at_start));
+  $("#shPinSw").setAttribute("aria-checked", String(!!st.share_pin_on));
+  $("#shPinRow").hidden = !st.share_pin_on;
+  if (document.activeElement !== $("#shPin")) $("#shPin").value = st.share_pin || "";
+  $("#shAuto").setAttribute("aria-checked", String(!!st.share_auto_accept));
+  const n = st.share_trusted || 0;
+  $("#shForget").hidden = !n;
+  $("#shForget").textContent = `Forget ${n} device${n === 1 ? "" : "s"}`;
+  $("#shFolderPath").textContent = st.share_folder || "";
+  const d = SH.data || {};
+  $("#shPort").textContent = d.port || 53317;
+  $("#shProto").textContent = d.protocol === "http" ? "not encrypted (install the cryptography package)" : "encrypted";
+}
+
 function renderSettings() {
+  renderSections();
+  renderShareSettings();
   const st = S.settings;
   $("#dlPath").textContent = st.download_dir || "";
   $("#subSwitch").setAttribute("aria-checked", String(!!st.subfolder_per_module));
@@ -481,7 +520,8 @@ function isBusy(res) {
   const jobs = res.jobs || [], splits = res.splits || [];
   return jobs.some((j) => j.state === "queued" || LIVE.includes(j.state))
     || splits.some((j) => j.state === "queued" || j.state === "running")
-    || Object.keys(res.activity || {}).length > 0 || !!(res.model_dl && res.model_dl.active);
+    || Object.keys(res.activity || {}).length > 0 || !!(res.model_dl && res.model_dl.active)
+    || !!(res.share && (res.share.busy || res.share.ask || res.share.searching || res.share.starting));
 }
 function schedulePoll(ms) {
   clearTimeout(POLL.timer);
@@ -505,6 +545,7 @@ async function poll() {
   if (POLL.busy && !wasBusy) schedulePoll(400);
   renderQueue(res.jobs);
   renderSplits(res.splits || []);
+  if (res.share) onShare(res.share);
   if (res.dropped) handleVideoResult(res.dropped);
   if (res.log.length) {
     res.log.forEach((l) => console.log(`[V.A.L ${l.time}] ${l.text}`));   // visible with python main.py --debug
@@ -540,6 +581,7 @@ function wireTips() {
 function wire() {
   wireTips();
   wireSplitter();
+  wireShare();
   $$(".rail-btn[data-page]").forEach((b) => b.addEventListener("click", () => navigate(b.dataset.page)));
   $("#linkForm").addEventListener("submit", (e) => { e.preventDefault(); lookUp(); });
   $("#pasteBtn").addEventListener("click", async () => {
@@ -583,13 +625,24 @@ function wire() {
     if (S.openMenu && !e.target.closest(".field")) { S.openMenu = null; renderControls(); }
     if (S.modelsOpen && !e.target.closest(".models-wrap")) { S.modelsOpen = false; renderTools(); }
     const c = e.target.closest("[data-close]");
-    if (c) c.dataset.close === "clip" ? ($("#clipOverlay").hidden = true) : c.dataset.close === "split" ? closeSplit() : closeLookup();
+    if (c) {
+      const k = c.dataset.close;
+      if (k === "clip") $("#clipOverlay").hidden = true;
+      else if (k === "split") closeSplit();
+      else if (k === "shtext") $("#shTextOverlay").hidden = true;
+      else if (k === "ship") $("#shIpOverlay").hidden = true;
+      else if (k === "shpin") $("#shPinOverlay").hidden = true;
+      else closeLookup();
+    }
   });
   $("#lookupOverlay").addEventListener("mousedown", (e) => { if (e.target.id === "lookupOverlay") closeLookup(); });
   $("#clipOverlay").addEventListener("mousedown", (e) => { if (e.target.id === "clipOverlay") $("#clipOverlay").hidden = true; });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (S.openMenu) { S.openMenu = null; renderControls(); }
+    else if (!$("#shTextOverlay").hidden) $("#shTextOverlay").hidden = true;
+    else if (!$("#shIpOverlay").hidden) $("#shIpOverlay").hidden = true;
+    else if (!$("#shPinOverlay").hidden) $("#shPinOverlay").hidden = true;
     else if (!$("#clipOverlay").hidden) $("#clipOverlay").hidden = true;
     else if (!$("#splitOverlay").hidden) closeSplit();
     else if (!$("#lookupOverlay").hidden) closeLookup();
@@ -624,6 +677,28 @@ function wire() {
     if (r.ok) { S.settings = r.settings; toast("Subtitle languages saved"); }
   });
   $("#checkBtn").addEventListener("click", checkTools);
+  $$("[data-sec-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const key = b.dataset.secToggle;
+    const open = Object.assign({}, SEC_DEFAULT, S.settings.settings_open || {});
+    open[key] = !open[key];
+    S.settings.settings_open = open;
+    renderSections();
+    call("set_setting", "settings_open", open);
+  }));
+  const saveShare = async (key, value, msg) => {
+    const r = await call("set_setting", key, value);
+    if (r.ok) { S.settings = r.settings; renderSettings(); if (msg) toast(msg); }
+    else { toast(r.error || "Couldn't save"); renderSettings(); }
+  };
+  $("#shAlias").addEventListener("change", (e) => saveShare("share_alias", e.target.value, "Name saved"));
+  $("#shStart").addEventListener("click", () => saveShare("share_visible_at_start", !S.settings.share_visible_at_start));
+  $("#shPinSw").addEventListener("click", () => saveShare("share_pin_on", !S.settings.share_pin_on));
+  $("#shPin").addEventListener("change", (e) => saveShare("share_pin", e.target.value, "PIN saved"));
+  $("#shAuto").addEventListener("click", () => saveShare("share_auto_accept", !S.settings.share_auto_accept));
+  $("#shForget").addEventListener("click", async () => {
+    const r = await call("share_forget_trusted");
+    if (r.ok) { S.settings = r.settings; renderSettings(); toast("Trusted devices forgotten"); }
+  });
   $("#toolRows").addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -984,6 +1059,249 @@ function wireSplitter() {
   $("#splitOverlay").addEventListener("mousedown", (e) => { if (e.target.id === "splitOverlay") closeSplit(); });
 }
 
+/* ------------------------------------------------------------------ share (LocalSend) */
+const SH = { data: null, device: null, always: false, askId: null, pinFor: null, sig: {} };
+const ICON_PHONE = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>';
+const ICON_PC = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/></svg>';
+const ICON_UP = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg>';
+const ICON_IN = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M5 20h14"/></svg>';
+const ICON_MSG = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-5 4V6a1 1 0 0 1 1-1z"/></svg>';
+const VID = ["MP4", "MKV", "MOV", "WEBM", "M4V", "AVI", "TS"];
+
+function changed(key, value) {
+  const sig = JSON.stringify(value);
+  if (SH.sig[key] === sig) return false;
+  SH.sig[key] = sig;
+  return true;
+}
+
+/* Called with every poll: the incoming pop-up and notices show on any page; the page itself
+   is only drawn while it's open. */
+function onShare(d) {
+  if (!d || d.visible === undefined) return;
+  SH.data = d;
+  (d.events || []).forEach((ev) => { if (ev.kind === "message") toast(`Message from ${ev.from} · see Share`, 4000); });
+  renderAsk(d.ask);
+  const live = (d.transfers || []).some((t) => ["waiting", "sending", "receiving"].includes(t.state));
+  $("#shareBadge").hidden = !(live || d.ask);
+  const pinRow = (d.transfers || []).find((t) => t.need_pin);
+  if (pinRow && SH.pinFor !== pinRow.id && $("#shPinOverlay").hidden) openPin(pinRow);
+  if (S.page === "share") renderShare(d);
+  if (S.page === "settings" && changed("settings", [d.visible, d.port, d.protocol])) renderSections();
+}
+
+function renderShare(d) {
+  // header
+  if (changed("head", [d.visible, d.starting, d.alias, d.error])) {
+    $("#shVis").setAttribute("aria-checked", String(d.visible));
+    $("#shVis").disabled = d.starting;
+    $("#shVisText").textContent = d.starting ? "Starting…" : d.visible ? "Visible as" : "Hidden ·";
+    $("#shVisName").textContent = d.alias;
+    $("#shVisDot").className = "dot" + (d.visible ? " e" : "");
+    showError($("#shError"), d.error);
+  }
+  // what to send
+  if (changed("items", d.items)) {
+    $("#shItems").innerHTML = d.items.map((it, i) => {
+      const k = it.kind === "folder" ? "d" : VID.includes(it.kind) ? "v" : "";
+      const label = it.kind === "folder" ? "DIR" : it.kind;
+      const size = it.kind === "folder" ? `${it.count} file${it.count === 1 ? "" : "s"} · ${it.size}` : it.size;
+      return `<div class="frow"><span class="k ${k}" aria-hidden="true">${esc(label)}</span><span class="n" title="${esc(it.name)}">${esc(it.name)}</span><span class="z">${esc(size)}</span><button class="x" data-rm="${i}" aria-label="Remove ${esc(it.name)}">${ICON.x}</button></div>`;
+    }).join("");
+    const n = d.items.length;
+    $("#shItemsSum").textContent = n ? `${n} item${n === 1 ? "" : "s"} · ${d.items_total}` : "Nothing added yet";
+    $("#shClearItems").hidden = !n;
+  }
+  // devices
+  if (SH.device && !d.devices.some((x) => x.fp === SH.device)) SH.device = null;
+  if (changed("devices", [d.devices, SH.device, d.visible])) {
+    $("#shDevices").innerHTML = !d.visible
+      ? '<div class="devempty">Switch on <b>Visible</b> above to find nearby devices.</div>'
+      : d.devices.length ? d.devices.map((x) => `<button class="devcard" data-dev="${esc(x.fp)}" aria-pressed="${x.fp === SH.device}" title="${esc(x.ip)}"><span class="ic">${x.phone ? ICON_PHONE : ICON_PC}</span><b>${esc(x.alias)}</b><small>${esc(x.model)}</small></button>`).join("")
+        : '<div class="devempty">No devices yet. Open LocalSend on your phone or other computer.</div>';
+  }
+  if (changed("look", [d.visible, d.searching, d.ips])) {
+    $("#shPing").classList.toggle("off", !d.visible);
+    $("#shLooking").textContent = !d.visible ? "Not searching" : d.searching ? "Searching the network…" : "Looking for devices";
+    $("#shRefresh").disabled = !d.visible || d.searching;
+    $("#shMyIp").textContent = d.ips && d.ips.length ? ` · This PC is ${d.ips[0]}` : "";
+  }
+  // send button
+  const dev = d.devices.find((x) => x.fp === SH.device);
+  const ready = d.visible && dev && d.items.length;
+  $("#shSend").disabled = !ready;
+  $("#shSendLabel").textContent = dev ? `Send to ${dev.alias}` : "Send";
+  $("#shHint").textContent = !d.visible ? "Switch on Visible to send and receive."
+    : !d.items.length ? "Add something to send first." : dev ? `Sends to ${dev.alias}. They'll be asked to accept.` : "Pick a device above.";
+  // transfers
+  renderList($("#shTransfers"), d.transfers.map((t) => {
+    const pct = t.frac != null ? Math.round(t.frac * 100) : null;
+    const chip = { done: "e", message: "e", failed: "c", declined: "c", missed: "c", busy: "c", sending: "w", receiving: "w", waiting: "w", pin: "w" }[t.state] || "";
+    const cls = { done: "done", message: "done", failed: "failed", declined: "failed", missed: "failed", sending: "running", receiving: "running", waiting: "running", pin: "running" }[t.state] || "";
+    return {
+      key: t.id,
+      shape: JSON.stringify([t.state, t.can_cancel, t.can_show, t.can_copy, t.can_retry, t.title]),
+      sig: JSON.stringify([t.state_text, pct, t.meta]),
+      html: () => {
+        const a = [];
+        if (t.can_show) a.push(`<button class="btn green" data-tx-show="${t.id}">Show files</button>`);
+        if (t.can_copy) a.push(`<button class="btn" data-tx-copy="${t.id}">Copy</button>`);
+        if (t.need_pin) a.push(`<button class="btn" data-tx-pin="${t.id}">Enter PIN</button>`);
+        if (t.can_retry) a.push(`<button class="btn" data-tx-retry="${t.id}">Try again</button>`);
+        if (t.can_cancel) a.push(`<button class="btn red icon" data-tx-cancel="${t.id}" aria-label="Cancel">${ICON.x}</button>`);
+        const ic = t.state === "message" ? ICON_MSG : t.dir === "in" ? ICON_IN : ICON_UP;
+        const bar = t.state === "sending" || t.state === "receiving" ? '<div class="bar" data-f="bar"><i></i></div>' : t.state === "waiting" ? '<div class="bar busy"><i></i></div>' : "";
+        return `<div class="job ${cls}"><div class="job-row">
+          <span class="tx-ic ${t.dir === "in" ? "in" : ""}" aria-hidden="true">${ic}</span>
+          <div class="job-main">
+            <div class="job-title"><b title="${esc(t.title)}">${esc(t.title)}</b><span class="chip ${chip}" data-f="status"></span></div>
+            ${bar}
+            <div class="job-meta ${t.state === "message" ? "msg" : ""}" data-f="meta"></div>
+          </div>${a.join("")}</div></div>`;
+      },
+      patch: (el) => {
+        $('[data-f="status"]', el).textContent = t.state_text;
+        $('[data-f="meta"]', el).textContent = t.meta || "";
+        const bar = $('[data-f="bar"]', el);
+        if (bar) bar.firstElementChild.style.setProperty("--p", (pct || 0) / 100);
+      },
+    };
+  }), '<div class="empty">Nothing sent or received yet.</div>');
+}
+
+function renderAsk(ask) {
+  const ov = $("#askOverlay");
+  if (!ask) { ov.hidden = true; SH.askId = null; return; }
+  if (SH.askId === ask.id && !ov.hidden) return;
+  SH.askId = ask.id; SH.always = false;
+  $("#ask-h").textContent = `${ask.from} wants to send you ${ask.count === 1 ? "a file" : ask.count + " files"}`;
+  $("#askMeta").textContent = [ask.size + " in all", ask.model].filter(Boolean).join(" · ");
+  $("#askFiles").innerHTML = ask.files.map((f) => {
+    const ext = (f.name.split(".").pop() || "").toUpperCase().slice(0, 4);
+    return `<div class="frow"><span class="k ${VID.includes(ext) ? "v" : ""}" aria-hidden="true">${esc(ext || "FILE")}</span><span class="n" title="${esc(f.name)}">${esc(f.name)}</span><span class="z">${esc(f.size)}</span></div>`;
+  }).join("") + (ask.more ? `<div class="frow"><span class="n sub">…and ${ask.more} more</span></div>` : "");
+  $("#askDest").textContent = `Saves to ${ask.dest}`;
+  $("#askAlways").setAttribute("aria-checked", "false");
+  ov.hidden = false;
+  $("#askYes").focus();
+}
+
+async function answerAsk(accept) {
+  $("#askOverlay").hidden = true;
+  await call("share_respond", accept, accept && SH.always);
+  if (accept && SH.always) { const r = await call("init"); if (r.settings) S.settings = r.settings; }
+  schedulePoll(0);
+}
+
+function openPin(row) {
+  SH.pinFor = row.id;
+  $("#shPinTo").textContent = row.meta;
+  $("#shPinIn").value = "";
+  $("#shPinOverlay").hidden = false;
+  $("#shPinIn").focus();
+}
+
+function wireShare() {
+  const applyState = (st) => { if (st && st.visible !== undefined) { SH.sig.items = null; onShare(st); } };
+  $("#shVis").addEventListener("click", async () => {
+    const on = !(SH.data && SH.data.visible);
+    $("#shVis").disabled = true;
+    const r = await call("share_set_visible", on);
+    if (r.share) onShare(r.share);
+    if (!r.ok) toast(r.error || "Couldn't change that", 5000);
+    schedulePoll(0);
+  });
+  $("#shDrop").addEventListener("click", async () => applyState(await call("share_choose_files")));
+  $("#shFolder").addEventListener("click", async () => applyState(await call("share_choose_folder")));
+  $("#shClearItems").addEventListener("click", async () => applyState(await call("share_clear_items")));
+  $("#shItems").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-rm]"); if (!b) return;
+    applyState(await call("share_remove_item", Number(b.dataset.rm)));
+  });
+  $("#shDevices").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-dev]"); if (!b) return;
+    SH.device = SH.device === b.dataset.dev ? null : b.dataset.dev;
+    renderShare(SH.data);
+  });
+  $("#shRefresh").addEventListener("click", async () => { await call("share_refresh"); schedulePoll(0); });
+  $("#shSend").addEventListener("click", async () => {
+    $("#shSend").disabled = true;
+    const r = await call("share_send", SH.device, null);
+    if (!r.ok) toast(r.error || "Couldn't send", 5000);
+    schedulePoll(0);
+  });
+  // text
+  $("#shTextBtn").addEventListener("click", () => {
+    const dev = SH.data && SH.data.devices.find((x) => x.fp === SH.device);
+    $("#shTextTo").textContent = dev ? `To ${dev.alias}` : "Pick a device on the Share page first.";
+    showError($("#shTextErr"), "");
+    $("#shTextOverlay").hidden = false;
+    $("#shText").focus();
+  });
+  $("#shTextSend").addEventListener("click", async () => {
+    const text = $("#shText").value;
+    if (!SH.device) return showError($("#shTextErr"), "Pick a device on the Share page first.");
+    if (!text.trim()) return showError($("#shTextErr"), "Type something to send.");
+    const r = await call("share_send", SH.device, text);
+    if (!r.ok) return showError($("#shTextErr"), r.error || "Couldn't send");
+    $("#shText").value = "";
+    $("#shTextOverlay").hidden = true;
+    schedulePoll(0);
+  });
+  // add by IP
+  $("#shAddIp").addEventListener("click", () => { showError($("#shIpErr"), ""); $("#shIpOverlay").hidden = false; $("#shIp").focus(); });
+  const addIp = async () => {
+    $("#shIpAdd").disabled = true;
+    const r = await call("share_add_device", $("#shIp").value);
+    $("#shIpAdd").disabled = false;
+    if (!r.ok) return showError($("#shIpErr"), r.error);
+    SH.device = r.device.fp;
+    $("#shIpOverlay").hidden = true;
+    toast(`Added ${r.device.alias}`);
+    schedulePoll(0);
+  };
+  $("#shIpAdd").addEventListener("click", addIp);
+  $("#shIp").addEventListener("keydown", (e) => { if (e.key === "Enter") addIp(); });
+  // PIN
+  const sendPin = async () => {
+    const id = SH.pinFor;
+    $("#shPinOverlay").hidden = true;
+    const r = await call("share_pin", id, $("#shPinIn").value);
+    if (!r.ok) toast(r.error || "Couldn't send");
+    SH.pinFor = null;
+    schedulePoll(0);
+  };
+  $("#shPinSend").addEventListener("click", sendPin);
+  $("#shPinIn").addEventListener("keydown", (e) => { if (e.key === "Enter") sendPin(); });
+  // transfers
+  $("#shClear").addEventListener("click", async () => { await call("share_clear_finished"); schedulePoll(0); });
+  $("#shOpenFolder").addEventListener("click", () => call("share_show", null));
+  $("#shTransfers").addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.txShow) call("share_show", Number(b.dataset.txShow));
+    else if (b.dataset.txCancel) { await call("share_cancel", Number(b.dataset.txCancel)); schedulePoll(0); }
+    else if (b.dataset.txRetry) { const r = await call("share_retry", Number(b.dataset.txRetry)); if (!r.ok) toast(r.error || "Couldn't send", 5000); schedulePoll(0); }
+    else if (b.dataset.txPin) { const row = SH.data.transfers.find((t) => t.id === Number(b.dataset.txPin)); if (row) openPin(row); }
+    else if (b.dataset.txCopy) {
+      const r = await call("share_copy", Number(b.dataset.txCopy));
+      let ok = r.ok;
+      if (!ok && r.text) { try { await navigator.clipboard.writeText(r.text); ok = true; } catch (_) { /* ignore */ } }
+      toast(ok ? "Copied" : "Couldn't copy");
+    }
+  });
+  // incoming pop-up
+  $("#askAlways").addEventListener("click", () => { SH.always = !SH.always; $("#askAlways").setAttribute("aria-checked", String(SH.always)); });
+  $("#askYes").addEventListener("click", () => answerAsk(true));
+  $("#askNo").addEventListener("click", () => answerAsk(false));
+  // drag & drop onto the Share page (Python gets the paths from pywebview)
+  const dz = $("#shDrop");
+  ["dragenter", "dragover"].forEach((ev) => document.addEventListener(ev, () => { if (S.page === "share") dz.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => document.addEventListener(ev, (e) => {
+    if (ev === "drop" || !e.relatedTarget) dz.classList.remove("over");
+    if (ev === "drop" && S.page === "share") { SH.sig.items = null; setTimeout(() => schedulePoll(0), 200); }
+  }));
+}
+
 /* ------------------------------------------------------------------ start */
 let started = false;
 async function start() {
@@ -1011,6 +1329,7 @@ async function start() {
     SP.mode = u.mode || SP.mode; SP.size = u.max_mb || SP.size; SP.save = u.save || SP.save;
   }
   renderStatusDot();
+  onShare(await call("share_state"));
   poll();
   pollLoop();
 }

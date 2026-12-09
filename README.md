@@ -56,6 +56,27 @@ makes `<name> (2)` instead of overwriting. Without re-encoding a cut can only ha
 on the nearest keyframe at or after the chosen time (usually within a second or two).
 The preview plays MP4 (H.264) and WebM; other formats still split, you just type the times.
 
+## Share (LocalSend)
+
+Send and receive files with phones and computers that have the free [LocalSend](https://localsend.org) app,
+on the same Wi-Fi. V.A.L speaks LocalSend's own protocol, so it simply shows up in their device list.
+
+- **Receiving**: switch on **Visible** on the Share page (or let it start with V.A.L, Settings > Share).
+  When someone sends you something, an Accept / Decline pop-up appears on any page. Tick
+  **Always accept from this device** to skip the pop-up next time. Files go to `downloads\LocalSend`
+  (folders keep their structure; nothing is overwritten, a second `photo.jpg` becomes `photo (2).jpg`).
+  Text and links arrive as messages in Transfers with a **Copy** button.
+- **Sending**: drop files or folders on the Share page (or click to choose), pick a device, press **Send**.
+  The other device is asked to accept. **Send text or a link instead** sends a message.
+- **Not listed?** Make sure LocalSend is open on the other device and on the same Wi-Fi, press the refresh
+  button (it also scans the network, for routers that block discovery), or use **Add by IP address**.
+- **Safety**: transfers are encrypted (HTTPS with a certificate V.A.L makes once and keeps in `data\share`).
+  Turn on **Ask for a PIN before receiving** on shared Wi-Fi so strangers can't send you files.
+- The first time it starts, **Windows Firewall asks whether to allow Python on networks**. Allow it on
+  **private networks**, or other devices won't be able to reach this PC.
+- It uses port 53317 like LocalSend. If the LocalSend app is also open on this PC, V.A.L uses the next free
+  port automatically.
+
 ## Performance
 
 - Downloads (yt-dlp, and Whisper transcripts after them) run in a separate background process, so a busy
@@ -74,6 +95,7 @@ data/                    (override with VAL_HOME)
   settings.json          remembered choices, yt-dlp channel, last-checked time
   tools/bin/             deno, ffmpeg, ffprobe (V.A.L's own copies, used before anything on PATH)
   models/whisper/<name>/ downloaded Whisper models
+  share/                 this PC's LocalSend certificate (keeps the same identity between runs)
 ```
 
 ## Code layout
@@ -85,6 +107,7 @@ val/modules/downloader/options.py    the user's choices → yt-dlp arguments
 val/modules/downloader/engine.py     look up links, run download jobs (progress, cancel, errors)
 val/modules/downloader/transcribe.py Whisper → .txt / .srt
 val/modules/splitter/engine.py       probe a video (ffprobe), plan and run splits (ffmpeg segment muxer, stream copy)
+val/modules/share/                   LocalSend: protocol.py (identity, devices), discovery.py (multicast + scan), service.py (receive server, sending)
 val/tools/                           tool update checks, Whisper model manager
 val/app/window.py                    opens the pywebview window
 val/app/api.py                       the Python API the web UI calls (window.pywebview.api.*)
