@@ -39,10 +39,12 @@ def _yt_dlp():
 
 
 class _Logger:
-    """Routes yt-dlp's messages to a callback; drops its debug chatter."""
+    """Routes yt-dlp's messages to a callback; drops its debug chatter. Errors are also kept,
+    so a failed download can say *why* instead of pointing at the log."""
 
-    def __init__(self, on_line: Callable[[str], None]):
+    def __init__(self, on_line: Callable[[str], None], errors: list[str] | None = None):
         self.on_line = on_line
+        self.errors = errors if errors is not None else []
 
     def debug(self, msg: str) -> None:
         if not msg.startswith("[debug] ") and not msg.startswith("[download] "):
@@ -55,6 +57,7 @@ class _Logger:
         self.on_line("Warning: " + msg)
 
     def error(self, msg: str) -> None:
+        self.errors.append(msg)
         self.on_line(msg)
 
 
@@ -117,7 +120,7 @@ def fetch_info(url: str) -> LinkInfo:
     formats = info.get("formats") or []
     heights = sorted({f["height"] for f in formats
                       if f.get("height") and f.get("vcodec") not in (None, "none")}, reverse=True)
-    return LinkInfo(url=url, title=info.get("title") or url,
+    return LinkInfo(url=url, title=_tidy_title(info.get("title") or url),
                     uploader=info.get("uploader") or info.get("channel") or "",
                     duration=info.get("duration"), heights=heights,
                     sub_langs=sorted((info.get("subtitles") or {}).keys()),
@@ -159,6 +162,7 @@ class Job:
     label: str = ""                    # "1080p MP4", "MP3 320 kbps", …
     entries: list[dict] = field(default_factory=list)          # playlist videos chosen: index/title
     item_states: dict[int, str] = field(default_factory=dict)  # playlist index -> waiting/downloading/done/failed
+    errors: list[str] = field(default_factory=list, repr=False)  # yt-dlp's own error messages for this job
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def snapshot(self) -> dict:
@@ -198,6 +202,12 @@ def _fmt_speed(bps) -> str:
             return f"{bps:.1f} {unit}" if unit != "B/s" else f"{bps:.0f} {unit}"
         bps /= 1024
     return ""
+
+
+def _tidy_title(title: str) -> str:
+    import re
+    from val.modules.downloader.options import COUNTER_PREFIX
+    return re.sub(COUNTER_PREFIX, "", title, flags=re.I) or title
 
 
 def build_ydl_opts(job: Job, on_change: Callable[[Job], None], on_log: Callable[[str], None]) -> dict:
@@ -257,7 +267,7 @@ def build_ydl_opts(job: Job, on_change: Callable[[Job], None], on_log: Callable[
     opts.update({
         "quiet": True,
         "noprogress": True,
-        "logger": _Logger(on_log),
+        "logger": _Logger(on_log, job.errors),
         "progress_hooks": [progress_hook],
         "postprocessor_hooks": [pp_hook],
     })
@@ -280,7 +290,7 @@ def run_job(job: Job, on_change: Callable[[Job], None], on_log: Callable[[str], 
             if job.item_states.get(e["index"]) != "done":
                 job.item_states[e["index"]] = "failed"
         if not job.files and retcode:
-            raise RuntimeError("The download failed. See the log for yt-dlp's messages.")
+            raise RuntimeError(_why(job) or "yt-dlp stopped without saying why. Updating it in Settings > Tools & updates often helps.")
         if job.options.transcribe and transcriber:
             job.state = JobState.TRANSCRIBING
             transcriber(job, on_change, on_log)
@@ -289,7 +299,9 @@ def run_job(job: Job, on_change: Callable[[Job], None], on_log: Callable[[str], 
         n = len(job.files)
         job.detail = f"{n} files saved" if n > 1 else "Saved" if n else "Nothing new (already downloaded?)"
         if retcode:
-            job.detail += " (some items failed, see log)"
+            failed = sum(1 for v in job.item_states.values() if v == "failed")
+            job.detail += f" · {failed or 'some'} failed"
+            job.error = _why(job)
     except Exception as e:  # noqa: BLE001 — every failure must end up on the job, not crash the worker
         if job.cancelled or isinstance(e, Cancelled) or type(e).__name__ == "DownloadCancelled":
             job.state = JobState.CANCELLED
@@ -302,16 +314,40 @@ def run_job(job: Job, on_change: Callable[[Job], None], on_log: Callable[[str], 
     on_change(job)
 
 
+def _why(job: Job) -> str:
+    """yt-dlp's own words for what went wrong (the last few distinct errors), made readable."""
+    seen: list[str] = []
+    for m in job.errors:
+        m = m.replace("ERROR: ", "").strip()
+        if m and m not in seen:
+            seen.append(m)
+    return _clean_error("\n".join(seen[-3:])) if seen else ""
+
+
 def _clean_error(msg: str) -> str:
     msg = msg.replace("ERROR: ", "").strip()
     hints = {
+        "File name too long": "The video's title is too long for a Windows file name.",
+        "[facebook]": "",   # handled below, after the generic ones
+        "Unsupported URL": "V.A.L (yt-dlp) can't download from this link. Check it's a video page, not a profile or search page.",
+        "HTTP Error 403": "The site refused the download (403). Updating yt-dlp in Settings > Tools & updates usually fixes this.",
+        "HTTP Error 429": "The site is limiting requests (429). Wait a few minutes and try again.",
+        "Requested format is not available": "This video doesn't have the quality or format you picked. Try Best available.",
         "Sign in to confirm": "YouTube wants a signed-in session for this video (age-restricted or bot check).",
         "Private video": "This video is private.",
         "Video unavailable": "This video is unavailable.",
         "ffmpeg": "ffmpeg is missing or failed. Check Settings > Tools & updates.",
         "JavaScript runtime": "Deno is missing. Install it in Settings > Tools & updates.",
     }
+    low = msg.lower()
+    if "[facebook]" in low:
+        if "login" in low or "log in" in low or "cookies" in low or "logged" in low:
+            return ("Facebook only shows this video to signed-in people (a private, friends-only or group post). "
+                    f"Signed-in downloads aren't supported yet.\n\n{msg}")
+        if "cannot parse" in low or "unable to extract" in low:
+            return ("yt-dlp couldn't read this Facebook page; Facebook changes its pages often. "
+                    f"Update yt-dlp in Settings > Tools & updates (try the Nightly channel) and retry.\n\n{msg}")
     for needle, hint in hints.items():
-        if needle.lower() in msg.lower():
+        if hint and needle.lower() in low:
             return f"{hint}\n\n{msg}"
     return msg

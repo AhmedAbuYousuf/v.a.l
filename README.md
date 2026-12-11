@@ -1,6 +1,6 @@
 # V.A.L
 
-A personal assistant desktop app (Python core, glass web UI in a pywebview window). Modules: YouTube Downloader and Splitter.
+A personal assistant desktop app (Python core, web UI in a pywebview window). Modules: Projects (kanban boards), Downloader, Splitter and Share (LocalSend).
 
 ## Run it
 
@@ -15,8 +15,24 @@ Python 3.11–3.13. The window is a pywebview window that shows the web UI in `v
 which is built into Windows 10 and 11. `python main.py --debug` opens the web inspector (right-click > Inspect).
 `python main.py --classic` still opens the old Tkinter window.
 
-On first run open **Settings** (gear icon), press **Check all**, and install Deno and ffmpeg
+The sidebar's **Tools** list (under Settings) shows a green light for each tool that's up to date and a red one for any that needs attention; click it to open Settings.
+
+On first run open **Settings**, press **Check all**, and install Deno and ffmpeg
 (plus a Whisper model from Whisper's **Models** menu if you want transcripts).
+
+## Projects
+
+A projects window with one kanban board per project (it starts with Reading Goals, Software and Personal Goals).
+
+- **New project**: name, description, colour, and how many columns the board starts with (1 to 8), each named.
+- **On the board**: click a column's name to rename it; its **…** menu adds a column after it or deletes it
+  (its tasks move to the column on the left). **Add column** at the end adds one more (up to 12).
+- **Tasks**: **Create task** (or a column's **+**) opens the form: name, description, column, due date, priority,
+  tags and attachments (links to files on this PC; drop files on the window while the form is open).
+  Click a task to edit or delete it.
+- **Moving tasks**: drag a task onto another task to put it just above, or onto a column's empty space to put it
+  last. The **‹ ›** buttons move it one column without a mouse.
+- Saved automatically to `data/projects/projects.json` (with `projects.json.bak`, refreshed every 10 minutes at most).
 
 ## Downloader
 
@@ -96,6 +112,7 @@ data/                    (override with VAL_HOME)
   tools/bin/             deno, ffmpeg, ffprobe (V.A.L's own copies, used before anything on PATH)
   models/whisper/<name>/ downloaded Whisper models
   share/                 this PC's LocalSend certificate (keeps the same identity between runs)
+  projects/              projects.json: your boards (and a .bak copy)
 ```
 
 ## Code layout
@@ -107,11 +124,13 @@ val/modules/downloader/options.py    the user's choices → yt-dlp arguments
 val/modules/downloader/engine.py     look up links, run download jobs (progress, cancel, errors)
 val/modules/downloader/transcribe.py Whisper → .txt / .srt
 val/modules/splitter/engine.py       probe a video (ffprobe), plan and run splits (ffmpeg segment muxer, stream copy)
+val/modules/projects/store.py        Projects: checks and saves the boards document
 val/modules/share/                   LocalSend: protocol.py (identity, devices), discovery.py (multicast + scan), service.py (receive server, sending)
 val/tools/                           tool update checks, Whisper model manager
 val/app/window.py                    opens the pywebview window
 val/app/api.py                       the Python API the web UI calls (window.pywebview.api.*)
-val/webui/index.html, app.css, app.js  the glass UI (no build step, plain HTML/CSS/JS)
+val/webui/                           the UI, no build step: index.html, app.css + matte.css, app.js,
+                                     projects.js (boards), sky.js (the zodiac constellation in season)
 val/ui/                              the old Tkinter UI (python main.py --classic)
 tests/                               pytest, runs offline (yt-dlp is faked)
 ```

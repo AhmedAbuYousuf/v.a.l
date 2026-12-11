@@ -123,7 +123,8 @@ class SplitJob:
     max_mb: float = 350
     cuts: list[float] = field(default_factory=list)      # manual cut points (seconds)
     keep: list[int] | None = None                        # manual: 1-based part numbers to keep (None = all)
-    own_folder: bool = True                              # put the parts in <out_dir>/<video name>/
+    own_folder: bool = True                              # put the parts in <out_dir>/<name>/
+    name: str = ""                                       # what to call the parts (default: the video's name)
     id: int = field(default_factory=lambda: next(_ids))
     state: SplitState = SplitState.QUEUED
     fraction: float | None = 0.0
@@ -166,14 +167,19 @@ def unique_folder(base: Path, name: str) -> Path:
     return candidate
 
 
+def stem(job: SplitJob) -> str:
+    """The name the parts (and their folder) get: the one typed in the pop-up, else the video's."""
+    return job.name or Path(job.info.name).stem
+
+
 def _pattern(job: SplitJob) -> str:
     """ffmpeg's numbered-file pattern. Every literal % in the path (folder too) must be doubled."""
-    literal = str(Path(job.out_dir) / f"{Path(job.info.name).stem} - part ").replace("%", "%%")
+    literal = str(Path(job.out_dir) / f"{stem(job)} - part ").replace("%", "%%")
     return literal + "%02d" + job.info.ext.replace("%", "%%")
 
 
 def _part_path(job: SplitJob, n: int) -> Path:
-    return Path(job.out_dir) / f"{Path(job.info.name).stem} - part {n:02d}{job.info.ext}"
+    return Path(job.out_dir) / f"{stem(job)} - part {n:02d}{job.info.ext}"
 
 
 def _segment(job: SplitJob, src: str, duration: float, pattern: str, expected: list[Path], cuts: list[float],
@@ -291,7 +297,7 @@ def run_split(job: SplitJob, on_change: Callable[[SplitJob], None], on_log: Call
     """Run one split to completion. Never raises; the outcome is in job.state / job.error."""
     try:
         if job.own_folder:
-            job.out_dir = str(unique_folder(Path(job.out_dir), folder_name(job.info.name)))
+            job.out_dir = str(unique_folder(Path(job.out_dir), folder_name(stem(job) + job.info.ext)))
             job.own_folder = False              # resolved once; the job now points at its own folder
         Path(job.out_dir).mkdir(parents=True, exist_ok=True)
         job.state = SplitState.RUNNING

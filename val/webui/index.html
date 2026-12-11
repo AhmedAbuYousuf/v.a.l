@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>V.A.L</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=202612082330">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=202612102330">
+<link rel="stylesheet" href="matte.css?v=202612111730">
 </head>
 <body>
 <div class="glow w" aria-hidden="true"></div>
@@ -15,35 +16,51 @@
 <div class="sky" aria-hidden="true"><i class="base"></i><i class="tw t1"></i><i class="tw t2"></i><i class="tw t3"></i></div>
 
 <div class="app">
-  <nav class="rail glass" aria-label="Main">
-    <div class="logo" role="img" aria-label="V.A.L"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1A1130" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l7 14 7-14"/></svg></div>
-    <div class="sep" aria-hidden="true"></div>
-    <button class="rail-btn active" data-page="downloader" aria-label="Downloader" data-tip="Downloader">
-      <span class="mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5.5l5 4 5-4"/><path d="M7 11l5 4 5-4"/><path d="M6 19.5h12"/></svg></span>
-    </button>
-    <button class="rail-btn" data-page="splitter" aria-label="Splitter" data-tip="Splitter">
-      <span class="mark split" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="7" height="11" rx="2"/><rect x="14" y="6.5" width="7" height="11" rx="2"/><path d="M12 4v2M12 11v2M12 18v2"/></svg></span>
-    </button>
-    <button class="rail-btn" data-page="share" aria-label="Share" data-tip="Share">
-      <span class="mark share" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13m0 0l-3.5-3.5M17 9l-3.5 3.5"/><path d="M20 15H7m0 0l3.5-3.5M7 15l3.5 3.5"/></svg></span>
-      <span class="rail-badge" id="shareBadge" hidden></span>
-    </button>
-    <div class="rail-btn soon" role="img" aria-label="More modules coming soon" data-tip="More modules coming soon">
-      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>
-    </div>
-    <div class="spacer"></div>
-    <button class="rail-btn" data-page="settings" aria-label="Settings" data-tip="Settings">
-      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-    </button>
-    <span class="status-dot" id="statusDot" role="img" aria-label="Tools not checked yet" title="Tools not checked yet"></span>
+  <nav class="side side-full" aria-label="Main">
+    <div class="brand"><span class="logo-c" aria-hidden="true"><span>V</span></span><span class="brand-t">V.A.L</span></div>
+    <button class="visbox share-vis" aria-label="Share visibility"><span class="vdot" aria-hidden="true"></span><span class="t vis-text">Hidden on the network</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/></svg></button>
+    <button class="nav-item" data-page="projects"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="5" height="15" rx="1.5"/><rect x="9.5" y="4.5" width="5" height="10" rx="1.5"/><rect x="15.5" y="4.5" width="5" height="12.5" rx="1.5"/></svg><span class="l">Projects</span></button>
+    <button class="nav-item" data-page="downloader"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M5 20h14"/></svg><span class="l">Downloader</span><span class="nb dl-count" hidden></span></button>
+    <button class="nav-item" data-page="splitter"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="7.5" height="12" rx="2"/><rect x="13.5" y="6" width="7.5" height="12" rx="2"/></svg><span class="l">Splitter</span><span class="nb sp-count" hidden></span></button>
+    <button class="nav-item" data-page="share"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13m0 0l-3.5-3.5M17 9l-3.5 3.5"/><path d="M20 15H7m0 0l3.5-3.5M7 15l3.5 3.5"/></svg><span class="l">Share</span><span class="ndot share-badge" hidden></span></button>
+    <div class="grow"></div>
+    <button class="nav-item" data-page="settings"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span class="l">Settings</span></button>
+    <section class="side-tools" aria-labelledby="tools-h">
+      <div class="st-head"><h2 id="tools-h">Tools</h2><span id="toolsSum">Not checked</span></div>
+      <div id="sideTools"></div>
+    </section>
+    <button class="side-toggle" id="sideCollapse"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M15.5 10l-2 2 2 2"/></svg><span>Collapse</span></button>
+  </nav>
+  <nav class="side side-rail" aria-label="Main">
+    <div class="brand"><span class="logo-c" aria-hidden="true"><span>V</span></span></div>
+    <button class="visbox r share-vis" aria-label="Share visibility" data-tip="Hidden on the network"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/></svg><span class="vdot" aria-hidden="true"></span></button>
+    <button class="nav-item" data-page="projects" aria-label="Projects" data-tip="Projects"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="5" height="15" rx="1.5"/><rect x="9.5" y="4.5" width="5" height="10" rx="1.5"/><rect x="15.5" y="4.5" width="5" height="12.5" rx="1.5"/></svg></button>
+    <button class="nav-item" data-page="downloader" aria-label="Downloader" data-tip="Downloader"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M5 20h14"/></svg><span class="nb r dl-count" hidden></span></button>
+    <button class="nav-item" data-page="splitter" aria-label="Splitter" data-tip="Splitter"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="7.5" height="12" rx="2"/><rect x="13.5" y="6" width="7.5" height="12" rx="2"/></svg><span class="nb r sp-count" hidden></span></button>
+    <button class="nav-item" data-page="share" aria-label="Share" data-tip="Share"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13m0 0l-3.5-3.5M17 9l-3.5 3.5"/><path d="M20 15H7m0 0l3.5-3.5M7 15l3.5 3.5"/></svg><span class="ndot share-badge" hidden></span></button>
+    <div class="grow"></div>
+    <button class="nav-item" data-page="settings" aria-label="Settings" data-tip="Settings"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+    <button class="rail-tools" id="railTools" aria-label="Tools" data-tip="Tools"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0 4.9 4.9L21 13l-8 8-3-3 1.6-1.6a4 4 0 0 0-4.9-4.9L3 8l3-3z"/></svg><span class="tdot" id="railToolsDot" aria-hidden="true"></span></button>
+    <button class="side-toggle r" id="sideExpand" aria-label="Expand the sidebar" data-tip="Expand"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M13.5 10l2 2-2 2"/></svg></button>
   </nav>
 
+  <div class="panel" id="panel">
+    <div class="panel-head">
+      <span class="crumb"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg>V.A.L · <span id="crumbPage">Projects</span></span>
+      <span class="dev" id="headDevice"></span>
+      <span></span>
+    </div>
+
+  <!-- ================= Projects ================= -->
+  <main class="page" id="page-projects"></main>
+
+
   <!-- ================= Downloader ================= -->
-  <main class="page" id="page-downloader">
+  <main class="page" id="page-downloader" hidden>
     <header class="page-head">
       <div>
         <h1>Downloader</h1>
-        <p>Videos, Shorts and playlists from YouTube, saved your way.</p>
+        <p>Save videos and audio from YouTube, Facebook and many more sites.</p>
       </div>
       <span class="pill-chip" id="queueChip" hidden><span class="dot w"></span><span id="queueCount"></span></span>
     </header>
@@ -51,12 +68,12 @@
     <form class="linkbar glass" id="linkForm" autocomplete="off">
       <label for="url">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#B79CF0" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
-        <input id="url" placeholder="Paste a YouTube link: video, Short or playlist" aria-label="YouTube link" spellcheck="false">
+        <input id="url" placeholder="Paste a video link: YouTube, Facebook, and more" aria-label="Video link" spellcheck="false">
       </label>
       <button type="button" class="btn" id="pasteBtn">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="4" rx="1.5"/><path d="M7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1"/></svg>Paste
       </button>
-      <button type="submit" class="btn primary" id="lookupBtn">Look up</button>
+      <button type="submit" class="btn primary" id="lookupBtn">Fetch<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </form>
     <div class="error" id="lookupError" hidden></div>
 
@@ -169,12 +186,12 @@
 
     <section class="section glass coll open" data-sec="dl" aria-labelledby="dl-h">
       <div class="coll-top">
-        <h2 class="coll-h" id="dl-h"><button class="coll-btn" data-sec-toggle="dl" aria-expanded="true"><span class="chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><span class="coll-txt"><span class="coll-title">Downloads</span><span class="sub">One folder for everything V.A.L downloads: the YouTube downloader now, and any download modules added later.</span></span><span class="chip coll-sum" id="dlSum"></span></button></h2>
+        <h2 class="coll-h" id="dl-h"><button class="coll-btn" data-sec-toggle="dl" aria-expanded="true"><span class="chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><span class="coll-txt"><span class="coll-title">Downloads</span><span class="sub">One folder for everything V.A.L downloads: the Downloader now, and any download modules added later.</span></span><span class="chip coll-sum" id="dlSum"></span></button></h2>
       </div>
       <div class="coll-body">
       <div class="pathrow">
         <div class="pathbox">
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3DD9A0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.5l2 2.5H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19.5H6A2.5 2.5 0 0 1 3.5 17z"/></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#DCCDFC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.5l2 2.5H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19.5H6A2.5 2.5 0 0 1 3.5 17z"/></svg>
           Download folder <span class="p" id="dlPath"></span>
         </div>
         <button class="btn" id="browseBtn">Browse</button>
@@ -183,7 +200,7 @@
       <div class="setrow">
         <div style="flex:1;min-width:0">
           <div style="font-weight:500">A subfolder for each module</div>
-          <div class="sub">e.g. downloads\YouTube, so modules don't mix their files</div>
+          <div class="sub">e.g. downloads\Downloader, so modules don't mix their files</div>
         </div>
         <button class="switch" role="switch" id="subSwitch" aria-checked="true" aria-label="A subfolder for each module"></button>
       </div>
@@ -270,13 +287,22 @@
       </div>
     </section>
   </main>
+  </div>
 </div>
+
+<!-- ================= Projects pop-ups ================= -->
+<div class="overlay top" id="pjOverlay" hidden></div>
 
 <!-- ================= Look-up pop-up ================= -->
 <div class="overlay" id="lookupOverlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-label="Download options" id="lookupDialog">
     <button class="close" data-close="lookup" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="info" id="infoBlock"></div>
+    <label class="namerow" for="dlName">
+      <span class="namelabel" id="dlNameLabel">File name</span>
+      <input id="dlName" class="text-in" spellcheck="false" maxlength="150">
+      <span class="sub nameext" id="dlNameExt"></span>
+    </label>
     <div class="divider"></div>
     <div id="playlistBlock" hidden>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px">
@@ -384,6 +410,12 @@
       </div>
     </div>
 
+    <label class="namerow" for="splitNameIn">
+      <span class="namelabel">Name the parts</span>
+      <input id="splitNameIn" class="text-in" spellcheck="false" maxlength="150">
+      <span class="sub nameext" id="splitNamePreview"></span>
+    </label>
+
     <div class="split-foot">
       <span class="sub" style="margin:0">Save to</span>
       <div class="segment" role="group" aria-label="Where to save the parts">
@@ -457,6 +489,8 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="tip" id="tip" role="tooltip" hidden></div>
 
-<script src="app.js?v=202612082330"></script>
+<script src="sky.js?v=202612102330"></script>
+<script src="app.js?v=202612102330"></script>
+<script src="projects.js?v=202612111730"></script>
 </body>
 </html>

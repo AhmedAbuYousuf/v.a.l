@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V.A.L</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=202612102330">
+<link rel="stylesheet" href="matte.css?v=202612112130">
+</head>
+<body>
+<div class="glow w" aria-hidden="true"></div>
+<div class="glow e" aria-hidden="true"></div>
+<div class="glow c" aria-hidden="true"></div>
+<div class="sky" aria-hidden="true"><i class="base"></i><i class="tw t1"></i><i class="tw t2"></i><i class="tw t3"></i></div>
+
+<div class="app">
+  <nav class="side side-full" aria-label="Main">
+    <div class="brand"><span class="logo-c" aria-hidden="true"><span>V</span></span><span class="brand-t">V.A.L</span></div>
+    <button class="visbox share-vis" aria-label="Share visibility"><span class="vdot" aria-hidden="true"></span><span class="t vis-text">Hidden on the network</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/></svg></button>
+    <button class="nav-item" data-page="projects"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="5" height="15" rx="1.5"/><rect x="9.5" y="4.5" width="5" height="10" rx="1.5"/><rect x="15.5" y="4.5" width="5" height="12.5" rx="1.5"/></svg><span class="l">Projects</span></button>
+    <button class="nav-item" data-page="downloader"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M5 20h14"/></svg><span class="l">Downloader</span><span class="nb dl-count" hidden></span></button>
+    <button class="nav-item" data-page="splitter"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="7.5" height="12" rx="2"/><rect x="13.5" y="6" width="7.5" height="12" rx="2"/></svg><span class="l">Splitter</span><span class="nb sp-count" hidden></span></button>
+    <button class="nav-item" data-page="share"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13m0 0l-3.5-3.5M17 9l-3.5 3.5"/><path d="M20 15H7m0 0l3.5-3.5M7 15l3.5 3.5"/></svg><span class="l">Share</span><span class="ndot share-badge" hidden></span></button>
+    <div class="grow"></div>
+    <button class="nav-item" data-page="settings"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span class="l">Settings</span></button>
+    <section class="side-tools" aria-labelledby="tools-h">
+      <div class="st-head"><h2 id="tools-h">Tools</h2><span id="toolsSum">Not checked</span></div>
+      <div id="sideTools"></div>
+    </section>
+    <button class="side-toggle" id="sideCollapse"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M15.5 10l-2 2 2 2"/></svg><span>Collapse</span></button>
+  </nav>
+  <nav class="side side-rail" aria-label="Main">
+    <div class="brand"><span class="logo-c" aria-hidden="true"><span>V</span></span></div>
+    <button class="visbox r share-vis" aria-label="Share visibility" data-tip="Hidden on the network"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/></svg><span class="vdot" aria-hidden="true"></span></button>
+    <button class="nav-item" data-page="projects" aria-label="Projects" data-tip="Projects"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="5" height="15" rx="1.5"/><rect x="9.5" y="4.5" width="5" height="10" rx="1.5"/><rect x="15.5" y="4.5" width="5" height="12.5" rx="1.5"/></svg></button>
+    <button class="nav-item" data-page="downloader" aria-label="Downloader" data-tip="Downloader"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M5 20h14"/></svg><span class="nb r dl-count" hidden></span></button>
+    <button class="nav-item" data-page="splitter" aria-label="Splitter" data-tip="Splitter"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="7.5" height="12" rx="2"/><rect x="13.5" y="6" width="7.5" height="12" rx="2"/></svg><span class="nb r sp-count" hidden></span></button>
+    <button class="nav-item" data-page="share" aria-label="Share" data-tip="Share"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13m0 0l-3.5-3.5M17 9l-3.5 3.5"/><path d="M20 15H7m0 0l3.5-3.5M7 15l3.5 3.5"/></svg><span class="ndot share-badge" hidden></span></button>
+    <div class="grow"></div>
+    <button class="nav-item" data-page="settings" aria-label="Settings" data-tip="Settings"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2.5 12h3M18.5 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+    <button class="rail-tools" id="railTools" aria-label="Tools" data-tip="Tools"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0 4.9 4.9L21 13l-8 8-3-3 1.6-1.6a4 4 0 0 0-4.9-4.9L3 8l3-3z"/></svg><span class="tdot" id="railToolsDot" aria-hidden="true"></span></button>
+    <button class="side-toggle r" id="sideExpand" aria-label="Expand the sidebar" data-tip="Expand"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M13.5 10l2 2-2 2"/></svg></button>
+  </nav>
+
+  <div class="panel" id="panel">
+    <div class="panel-head">
+      <span class="crumb"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg>V.A.L · <span id="crumbPage">Projects</span></span>
+      <span class="dev" id="headDevice"></span>
+      <span></span>
+    </div>
+
+  <!-- ================= Projects ================= -->
+  <main class="page" id="page-projects"></main>
+
+
+  <!-- ================= Downloader ================= -->
+  <main class="page" id="page-downloader" hidden>
+    <header class="page-head">
+      <div>
+        <h1>Downloader</h1>
+        <p>Save videos and audio from YouTube, Facebook and many more sites.</p>
+      </div>
+      <span class="pill-chip" id="queueChip" hidden><span class="dot w"></span><span id="queueCount"></span></span>
+    </header>
+
+    <form class="linkbar glass" id="linkForm" autocomplete="off">
+      <label for="url">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#B79CF0" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
+        <input id="url" placeholder="Paste a video link: YouTube, Facebook, and more" aria-label="Video link" spellcheck="false">
+      </label>
+      <button type="button" class="btn" id="pasteBtn">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="4" rx="1.5"/><path d="M7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1"/></svg>Paste
+      </button>
+      <button type="submit" class="btn primary" id="lookupBtn">Fetch<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </form>
+    <div class="error" id="lookupError" hidden></div>
+
+    <section class="section glass" aria-labelledby="queue-h">
+      <div class="section-head">
+        <h2 id="queue-h" style="font-size:16px">Queue</h2>
+        <button class="btn small ghost" id="clearBtn">Clear finished</button>
+      </div>
+      <div id="queue"></div>
+    </section>
+  </main>
+
+  <!-- ================= Splitter ================= -->
+  <main class="page" id="page-splitter" hidden>
+    <header class="page-head">
+      <div>
+        <h1>Splitter</h1>
+        <p>Cut big recordings into smaller parts. Nothing is re-encoded, so it takes seconds and keeps full quality.</p>
+      </div>
+      <span class="pill-chip" id="splitChip" hidden><span class="dot w"></span><span id="splitCount"></span></span>
+    </header>
+    <button class="dropzone" id="dropzone" aria-label="Choose a video to split, or drag and drop one here">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#DCCDFC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 7.97"/><path d="M12 20v-8m0 0l-3 3m3-3l3 3"/></svg>
+      <span class="dz-title">Click to upload or drag and drop</span>
+      <span class="dz-sub">Choose a video</span>
+    </button>
+    <div class="error" id="splitError" hidden></div>
+    <section class="section glass" aria-labelledby="splits-h">
+      <div class="section-head">
+        <h2 id="splits-h" style="font-size:16px">Recent splits</h2>
+        <button class="btn small ghost" id="clearSplits">Clear finished</button>
+      </div>
+      <div id="splits"></div>
+    </section>
+  </main>
+
+  <!-- ================= Share (LocalSend) ================= -->
+  <main class="page" id="page-share" hidden>
+    <header class="page-head">
+      <div>
+        <h1>Share</h1>
+        <p>Send and receive files with phones and computers on your Wi-Fi that have LocalSend.</p>
+      </div>
+      <div class="vis-pill">
+        <span class="dot" id="shVisDot"></span>
+        <span style="font-size:13px"><span style="color:var(--muted)" id="shVisText">Hidden</span> <b id="shVisName" style="font-weight:600"></b></span>
+        <button class="switch" role="switch" id="shVis" aria-checked="false" aria-label="Let nearby devices find this PC and send files to it"></button>
+      </div>
+    </header>
+    <div class="error" id="shError" hidden></div>
+
+    <div class="share-grid">
+      <section class="section glass" aria-labelledby="send-h">
+        <div class="section-head" style="align-items:baseline">
+          <h2 id="send-h" style="font-size:16px">1 · What to send</h2>
+          <span class="sub" id="shItemsSum" style="margin:0">Nothing added yet</span>
+        </div>
+        <button class="dropzone small" id="shDrop" aria-label="Add files to send, or drag and drop them here">
+          <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#DCCDFC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 7.97"/><path d="M12 20v-8m0 0l-3 3m3-3l3 3"/></svg>
+          <span class="dz-title" style="font-size:16px">Click to add files or drag and drop</span>
+          <span class="dz-sub">Files, folders, or a whole download</span>
+        </button>
+        <div class="flist" id="shItems"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn small ghost" id="shFolder">Add a folder</button>
+          <button class="btn small ghost" id="shTextBtn">Send text or a link instead</button>
+          <span style="flex:1"></span>
+          <button class="btn small ghost" id="shClearItems" hidden>Clear</button>
+        </div>
+      </section>
+
+      <section class="section glass" aria-labelledby="near-h">
+        <div class="section-head" style="align-items:center">
+          <h2 id="near-h" style="font-size:16px">2 · Send to</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="ping" id="shPing" aria-hidden="true"><i></i><i></i></span>
+            <span class="sub" id="shLooking" style="margin:0"></span>
+            <button class="btn icon" id="shRefresh" aria-label="Search again" title="Search again" style="width:36px;min-height:36px;border-radius:11px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>
+          </div>
+        </div>
+        <div class="devgrid" id="shDevices"></div>
+        <div class="sub" style="margin:0">Not listed? Open LocalSend on the other device and make sure it's on the same Wi-Fi. <button class="linkbtn" id="shAddIp">Add by IP address</button><span id="shMyIp"></span></div>
+        <div class="sendbar">
+          <span class="sub" id="shHint" style="flex:1;min-width:0;margin:0"></span>
+          <button class="btn primary big" id="shSend" disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg><span id="shSendLabel">Send</span></button>
+        </div>
+      </section>
+    </div>
+
+    <section class="section glass" aria-labelledby="tx-h">
+      <div class="section-head" style="align-items:center">
+        <h2 id="tx-h" style="font-size:16px">Transfers</h2>
+        <div style="display:flex;gap:8px">
+          <button class="btn small ghost" id="shOpenFolder">Open received folder</button>
+          <button class="btn small ghost" id="shClear">Clear finished</button>
+        </div>
+      </div>
+      <div id="shTransfers"></div>
+    </section>
+  </main>
+
+  <!-- ================= Settings ================= -->
+  <main class="page" id="page-settings" hidden>
+    <header class="page-head">
+      <div>
+        <h1>Settings</h1>
+        <p>Shared by every V.A.L module.</p>
+      </div>
+    </header>
+
+    <section class="section glass coll open" data-sec="dl" aria-labelledby="dl-h">
+      <div class="coll-top">
+        <h2 class="coll-h" id="dl-h"><button class="coll-btn" data-sec-toggle="dl" aria-expanded="true"><span class="chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><span class="coll-txt"><span class="coll-title">Downloads</span><span class="sub">One folder for everything V.A.L downloads: the Downloader now, and any download modules added later.</span></span><span class="chip coll-sum" id="dlSum"></span></button></h2>
+      </div>
+      <div class="coll-body">
+      <div class="pathrow">
+        <div class="pathbox">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#DCCDFC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.5l2 2.5H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19.5H6A2.5 2.5 0 0 1 3.5 17z"/></svg>
+          Download folder <span class="p" id="dlPath"></span>
+        </div>
+        <button class="btn" id="browseBtn">Browse</button>
+        <button class="btn green" id="openDlBtn">Open</button>
+      </div>
+      <div class="setrow">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500">A subfolder for each module</div>
+          <div class="sub">e.g. downloads\Downloader, so modules don't mix their files</div>
+        </div>
+        <button class="switch" role="switch" id="subSwitch" aria-checked="true" aria-label="A subfolder for each module"></button>
+      </div>
+      <div class="setrow">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500">Subtitle languages</div>
+          <div class="sub">Used when Subtitles is on, e.g. en or en,bn</div>
+        </div>
+        <input id="subLangs" aria-label="Subtitle languages" style="width:120px;min-height:40px;padding:0 12px;border-radius:12px;background:rgba(0,0,0,0.25);border:1px solid rgba(255,255,255,0.12);font-weight:500">
+      </div>
+      </div>
+    </section>
+
+    <section class="section glass coll open" data-sec="tl" aria-labelledby="tl-h" style="position:relative;z-index:2">
+      <div class="coll-top">
+        <h2 class="coll-h" id="tl-h"><button class="coll-btn" data-sec-toggle="tl" aria-expanded="true"><span class="chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><span class="coll-txt"><span class="coll-title">Tools &amp; updates</span><span class="sub">The downloader relies on these. Check whenever downloads start failing.</span></span><span class="chip coll-sum" id="tlSum"></span></button></h2>
+        <div class="coll-extra">
+          <span id="checkedText" style="color:var(--muted);font-size:13px"></span>
+          <button class="btn primary" id="checkBtn">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/></svg>Check all
+          </button>
+        </div>
+      </div>
+      <div class="coll-body">
+        <div class="tools in" aria-label="Tools"><div id="toolRows"></div></div>
+      </div>
+    </section>
+
+    <section class="section glass coll open" data-sec="sh" aria-labelledby="sh-h">
+      <div class="coll-top">
+        <h2 class="coll-h" id="sh-h"><button class="coll-btn" data-sec-toggle="sh" aria-expanded="true"><span class="chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><span class="coll-txt"><span class="coll-title">Share (LocalSend)</span><span class="sub">How this PC appears to phones and computers running LocalSend, and what happens when they send you files.</span></span><span class="chip coll-sum" id="shSum"></span></button></h2>
+      </div>
+      <div class="coll-body">
+      <div class="setrow first">
+        <label for="shAlias" style="flex:1 1 260px;min-width:0">
+          <div style="font-weight:500">Name other devices see</div>
+          <div class="sub">Shown in their LocalSend device list</div>
+        </label>
+        <input id="shAlias" class="text-in" style="flex:0 1 260px" maxlength="40" spellcheck="false">
+      </div>
+      <div class="setrow">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500">Visible on the network when V.A.L starts</div>
+          <div class="sub">You can still switch it on or off at any time on the Share page</div>
+        </div>
+        <button class="switch" role="switch" id="shStart" aria-checked="true" aria-label="Visible on the network when V.A.L starts"></button>
+      </div>
+      <div class="setrow" style="flex-wrap:wrap">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500">Ask for a PIN before receiving</div>
+          <div class="sub">Senders must type this PIN, so strangers on shared Wi-Fi can't send you files</div>
+        </div>
+        <button class="switch" role="switch" id="shPinSw" aria-checked="false" aria-label="Ask for a PIN before receiving"></button>
+        <label id="shPinRow" class="sub" style="flex-basis:100%;display:flex;align-items:center;gap:10px;margin:0" hidden>PIN
+          <input id="shPin" class="text-in" inputmode="numeric" maxlength="12" aria-label="PIN" style="width:130px;letter-spacing:0.2em;font-weight:600">
+        </label>
+      </div>
+      <div class="setrow">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500">Accept automatically from my devices</div>
+          <div class="sub">Devices you've ticked "Always accept from this device" for skip the Accept / Decline pop-up. <button class="linkbtn" id="shForget" hidden></button></div>
+        </div>
+        <button class="switch" role="switch" id="shAuto" aria-checked="true" aria-label="Accept automatically from my devices"></button>
+      </div>
+      <div class="setrow sub" style="flex-wrap:wrap;gap:8px 24px;margin:0">
+        <span>Received files go to <b class="hl" id="shFolderPath"></b> (set in Downloads above)</span>
+        <span>Network port <b class="hl" id="shPort">53317</b> · <span id="shProto">encrypted</span></span>
+      </div>
+      </div>
+    </section>
+
+    <section class="section glass coll open" data-sec="lk" aria-labelledby="lk-h">
+      <div class="coll-top">
+        <h2 class="coll-h" id="lk-h"><button class="coll-btn" data-sec-toggle="lk" aria-expanded="true"><span class="chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span><span class="coll-txt"><span class="coll-title">Appearance</span><span class="sub">If V.A.L feels slow on this PC, turning effects off makes it much lighter to draw.</span></span><span class="chip coll-sum" id="lkSum"></span></button></h2>
+      </div>
+      <div class="coll-body">
+      <div class="setrow">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:500">Reduce visual effects</div>
+          <div class="sub">Turns off the glass blur, background glows, stars and animations. Everything else stays the same.</div>
+        </div>
+        <button class="switch" role="switch" id="liteSwitch" aria-checked="false" aria-label="Reduce visual effects"></button>
+      </div>
+      </div>
+    </section>
+  </main>
+  </div>
+</div>
+
+<!-- ================= Projects pop-ups ================= -->
+<div class="overlay top" id="pjOverlay" hidden></div>
+
+<!-- ================= Look-up pop-up ================= -->
+<div class="overlay" id="lookupOverlay" hidden>
+  <section class="dialog form-look" role="dialog" aria-modal="true" aria-labelledby="dl-h" id="lookupDialog">
+    <div class="f-head"><div><h2 id="dl-h">Download options</h2><div class="sub">Choose what to save, then press Download.</div></div><button class="close" data-close="lookup" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="info" id="infoBlock"></div>
+    <label class="namerow" for="dlName">
+      <span class="namelabel" id="dlNameLabel">File name</span>
+      <input id="dlName" class="text-in" spellcheck="false" maxlength="150">
+      <span class="sub nameext" id="dlNameExt"></span>
+    </label>
+    <div class="divider"></div>
+    <div id="playlistBlock" hidden>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px">
+        <span style="font-weight:600">Videos</span>
+        <span class="chip w" id="selCount"></span>
+        <span style="flex:1"></span>
+        <button class="btn small" id="selAll">Select all</button>
+        <button class="btn small ghost" id="selNone">Clear</button>
+      </div>
+      <div class="vlist" id="vlist"></div>
+      <div class="divider" style="margin-top:16px"></div>
+    </div>
+    <div class="controls" id="controls"></div>
+    <div class="toggles" id="toggles"></div>
+    <div class="error" id="dlError" hidden></div>
+  </section>
+</div>
+
+<!-- ================= Clip pop-up ================= -->
+<div class="overlay top" id="clipOverlay" hidden>
+  <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="clip-h">
+    <div class="f-head"><div><h2 id="clip-h">Clip a part</h2><div class="sub">Only this section is downloaded, cut exactly at these times.</div></div><button class="close" data-close="clip" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div>
+      <div class="timeline" id="timeline" aria-hidden="true">
+        <div class="shade" id="shadeL"></div><div class="sel" id="selBox"></div><div class="shade" id="shadeR"></div>
+      </div>
+      <div class="ticks"><span>0:00</span><span id="tickMid"></span><span id="tickEnd"></span></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+      <label class="timebox">From <input id="clipFrom" placeholder="0:00"></label>
+      <label class="timebox">To <input id="clipTo" placeholder="end"></label>
+      <div id="clipLen" style="padding-bottom:12px;font-size:13px;color:var(--wisteria-text)"></div>
+    </div>
+    <div class="error" id="clipError" hidden></div>
+    <div class="dialog-foot">
+      <button class="btn ghost" id="clipClear">Whole video</button>
+      <button class="btn primary" id="clipSave">Use this clip</button>
+    </div>
+  </section>
+</div>
+
+<!-- ================= Split pop-up ================= -->
+<div class="overlay" id="splitOverlay" hidden>
+  <section class="dialog wide form-look" role="dialog" aria-modal="true" aria-labelledby="sp-h" id="splitDialog">
+    <div class="f-head"><div><h2 id="sp-h">Split a video</h2><div class="sub">Cut it into smaller parts. Nothing is re-encoded, so it's quick and keeps the quality.</div></div><button class="close" data-close="split" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="split-head">
+      <div class="cover small" id="splitThumb" aria-hidden="true"><span class="len" id="splitLen"></span></div>
+      <div style="flex:1 1 260px;min-width:0">
+        <div class="info-title" id="splitName" style="font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
+        <div class="meta-chips" id="splitMeta"></div>
+      </div>
+      <div class="segment" role="group" aria-label="How to split">
+        <button data-mode="size" aria-pressed="true">By size</button>
+        <button data-mode="manual" aria-pressed="false">Manual</button>
+      </div>
+    </div>
+    <div class="divider"></div>
+
+    <div id="sizePane">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <span style="font-weight:600">Largest part</span>
+        <span id="sizeChips" style="display:contents"></span>
+        <label style="display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px">or
+          <input id="sizeCustom" inputmode="numeric" aria-label="Custom size in MB" class="mini-input"> MB</label>
+      </div>
+      <div class="sub" style="margin:10px 0 14px">Parts end on keyframes, so their sizes vary a little. V.A.L checks every part and splits again if one comes out too big.</div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+        <span id="sizeSummary" style="font-family:var(--display);font-size:16px;font-weight:600"></span>
+        <span id="sizeSub" class="sub" style="margin:0"></span>
+      </div>
+      <div class="partbar" id="sizeBar" aria-hidden="true"></div>
+      <div class="partgrid" id="sizeParts"></div>
+    </div>
+
+    <div id="manualPane" hidden>
+      <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:stretch">
+        <div style="flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:10px">
+          <div class="preview">
+            <video id="pv" preload="auto" controls></video>
+            <img class="pv-thumb" id="pvThumb" alt="" hidden>
+            <div class="pv-note" id="pvNote" hidden>This format can't be previewed here. Type a time below and use Split here.</div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <button class="btn icon" id="pvBack" aria-label="Back 10 seconds"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 7l-5 5 5 5M18 7l-5 5 5 5"/></svg></button>
+            <button class="btn icon" id="pvFwd" aria-label="Forward 10 seconds"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7l5 5-5 5M6 7l5 5-5 5"/></svg></button>
+            <label class="timebox" style="flex-direction:row;align-items:center;gap:8px">At <input id="posBox" aria-label="Position" style="width:110px"></label>
+            <span style="flex:1"></span>
+            <button class="btn green" id="splitHere" aria-keyshortcuts="S"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5L20 17M8 16.5L20 7"/></svg>Split here</button>
+          </div>
+        </div>
+        <div style="flex:1 1 340px;min-width:0;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-weight:600">Parts</span><span class="sub" style="margin:0">Untick a part to leave it out</span></div>
+          <div class="plist" id="manualParts"></div>
+        </div>
+      </div>
+      <div style="margin-top:14px">
+        <div class="scrub-wrap">
+          <div class="timeline mt" id="manualBar" role="slider" tabindex="0" aria-label="Position in the video" aria-valuemin="0"></div>
+          <div class="scrub-tip" id="scrubTip" hidden></div>
+        </div>
+        <div class="ticks" id="manualTicks"></div>
+      </div>
+      <div class="keys-hint" aria-hidden="true">Anywhere in this window: <kbd>←</kbd><kbd>→</kbd> 1 s <span class="sep"></span><kbd>↑</kbd><kbd>↓</kbd> 5 s <span class="sep"></span><kbd>S</kbd> split here</div>
+    </div>
+
+    <label class="namerow" for="splitNameIn">
+      <span class="namelabel">Name the parts</span>
+      <input id="splitNameIn" class="text-in" spellcheck="false" maxlength="150">
+      <span class="sub nameext" id="splitNamePreview"></span>
+    </label>
+
+    <div class="split-foot">
+      <span class="sub" style="margin:0">Save to</span>
+      <div class="segment" role="group" aria-label="Where to save the parts">
+        <button data-save="next" aria-pressed="true">Next to the original</button>
+        <button data-save="val" aria-pressed="false">V.A.L folder</button>
+      </div>
+      <span id="savePath" class="sub" style="flex:1 1 200px;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+      <button class="btn primary big" id="splitGo"></button>
+    </div>
+    <div class="error" id="splitGoError" hidden></div>
+  </section>
+</div>
+
+<!-- ================= Share: incoming ================= -->
+<div class="overlay top" id="askOverlay" hidden>
+  <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="ask-h">
+    <div style="display:flex;gap:14px;align-items:center">
+      <span class="ask-ic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M5 20h14"/></svg></span>
+      <div style="flex:1;min-width:0">
+        <h2 id="ask-h" style="font-size:20px"></h2>
+        <div class="sub" id="askMeta" style="font-size:13px;margin-top:3px"></div>
+      </div>
+    </div>
+    <div class="inlist" id="askFiles"></div>
+    <div class="sub" id="askDest" style="margin:0"></div>
+    <button class="checkrow" role="checkbox" id="askAlways" aria-checked="false"><span class="box" aria-hidden="true"></span>Always accept from this device</button>
+    <div class="dialog-foot">
+      <button class="btn ghost" id="askNo">Decline</button>
+      <button class="btn primary" id="askYes">Accept</button>
+    </div>
+  </section>
+</div>
+
+<!-- ================= Share: small dialogs ================= -->
+<div class="overlay top" id="shTextOverlay" hidden>
+  <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="shtext-h">
+    <div class="f-head"><div><h2 id="shtext-h">Send text or a link</h2><div class="sub" id="shTextTo"></div></div><button class="close" data-close="shtext" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <textarea id="shText" aria-label="Text or link to send" rows="6" class="text-in" style="width:100%;padding:12px 14px;resize:vertical;min-height:120px" placeholder="Type or paste here"></textarea>
+    <div class="error" id="shTextErr" hidden></div>
+    <div class="dialog-foot"><button class="btn ghost" data-close="shtext">Cancel</button><button class="btn primary" id="shTextSend">Send</button></div>
+  </section>
+</div>
+<div class="overlay top" id="shIpOverlay" hidden>
+  <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="ship-h">
+    <div class="f-head"><div><h2 id="ship-h">Add by IP address</h2><div class="sub">In LocalSend on the other device, open Settings to see its address.</div></div><button class="close" data-close="ship" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label class="f-field" for="shIp"><span class="f-label">IP address</span>
+    <input id="shIp" class="text-in" placeholder="192.168.1.20" spellcheck="false" inputmode="decimal"></label>
+    <div class="error" id="shIpErr" hidden></div>
+    <div class="dialog-foot"><button class="btn ghost" data-close="ship">Cancel</button><button class="btn primary" id="shIpAdd">Add device</button></div>
+  </section>
+</div>
+<div class="overlay top" id="shPinOverlay" hidden>
+  <section class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="shpin-h">
+    <div class="f-head"><div><h2 id="shpin-h">PIN needed</h2><div class="sub" id="shPinTo"></div></div><button class="close" data-close="shpin" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label class="f-field" for="shPinIn"><span class="f-label">PIN</span>
+    <input id="shPinIn" class="text-in" inputmode="numeric" autocomplete="off" style="letter-spacing:0.2em;font-weight:600"></label>
+    <div class="dialog-foot"><button class="btn ghost" data-close="shpin">Cancel</button><button class="btn primary" id="shPinSend">Send</button></div>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+
+<script src="sky.js?v=202612112130"></script>
+<script src="app.js?v=202612112130"></script>
+<script src="projects.js?v=202612112130"></script>
+</body>
+</html>

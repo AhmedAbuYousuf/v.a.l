@@ -81,7 +81,7 @@ def test_lookup_and_single_download(monkeypatch):
     assert j["state"] == "done" and j["has_files"] and j["label"] == "192 kbps MP3 · clip 0:30–1:00"
     argv = seen["argv"]
     assert argv[argv.index("--audio-quality") + 1] == "192K"
-    assert argv[argv.index("-P") + 1].endswith("YouTube")           # subfolder per module, on by default
+    assert argv[argv.index("-P") + 1].endswith("Downloader")           # subfolder per module, on by default
     assert argv[argv.index("--download-sections") + 1] == "*0:30-1:00"
     assert config.Settings().get("downloader_ui")["mode"] == "Audio only"
 

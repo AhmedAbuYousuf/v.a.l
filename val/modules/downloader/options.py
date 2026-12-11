@@ -24,6 +24,7 @@ _TIME = re.compile(r"^\d+(:\d{1,2}){0,2}(\.\d+)?$")
 class DownloadOptions:
     output_dir: str
     mode: str = "video"              # "video" or "audio"
+    file_name: str = ""              # the user's own name for the file (a playlist: its folder); "" = the title
     quality: str = "1080"            # see VIDEO_QUALITIES
     container: str = "mp4"
     audio_format: str = "mp3"
@@ -73,16 +74,24 @@ def _seconds(t: str) -> float:
 
 
 def output_template(o: DownloadOptions) -> str:
+    own = o.file_name.replace("%", "%%")     # a literal % in an output template must be doubled
     if o.whole_playlist:
-        return "%(playlist_title)s/%(playlist_index)03d - %(title)s [%(id)s].%(ext)s"
-    return "%(title)s [%(id)s].%(ext)s"
+        folder = own or "%(playlist_title).80B"
+        return folder + "/%(playlist_index)03d - %(title).120B [%(id)s].%(ext)s"
+    return (own or "%(title).120B [%(id)s]") + ".%(ext)s"
+
+
+# Facebook puts counters in front of a video's title ("13K views · 1.9K reactions | The real title");
+# they'd end up in the file name, so they're taken off.
+COUNTER_PREFIX = r"^(?:[\d.,]+\s*[KMB]?\s+(?:views|reactions|comments|shares)\s*·?\s*)+\|\s*"
 
 
 def build_args(o: DownloadOptions) -> list[str]:
     """yt-dlp command-line arguments for these choices (without the URL)."""
     validate(o)
     a = ["--ignore-config", "-P", o.output_dir, "-o", output_template(o),
-         "--concurrent-fragments", "4", "--no-mtime"]
+         "--concurrent-fragments", "4", "--no-mtime",
+         "--replace-in-metadata", "title", COUNTER_PREFIX, ""]
 
     if o.mode == "audio":
         fmt = "best" if o.audio_format == "original" else o.audio_format

@@ -19,8 +19,9 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
-from val.config import Settings, app_home, download_dir, models_dir
+from val.config import Settings, app_home, download_dir, models_dir, safe_name
 from val.modules.share.service import ShareService, human
+from val.modules.projects.store import ProjectStore
 from val.modules.downloader import engine
 from val.modules.downloader.engine import Job, JobState
 from val.modules.downloader.options import DownloadOptions, OptionsError, validate
@@ -86,6 +87,8 @@ class Api:
         self._share = ShareService(self._settings, app_home() / "share",
                                    lambda: download_dir(self._settings, "LocalSend"), self._say)
         self._share_items: list[dict] = []      # what's queued on the Share page's "What to send"
+        self._projects = ProjectStore(app_home() / "projects")
+        self._project_files: list[str] = []     # files dropped on the Projects page, for a task's attachments
         if self.AUTO_START_SHARE and self._settings.get("share_visible_at_start", True):
             threading.Thread(target=self._share.start, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -124,9 +127,13 @@ class Api:
         files = ((event or {}).get("dataTransfer") or (event or {}).get("domTransfer") or {}).get("files") or []
         if not files:
             return
-        if self._page == "share":
-            paths = [f.get("pywebviewFullPath") if isinstance(f, dict) else f for f in files]
-            self._add_share_paths([p for p in paths if p])
+        if self._page in ("share", "projects"):
+            paths = [p for p in (f.get("pywebviewFullPath") if isinstance(f, dict) else f for f in files) if p]
+            if self._page == "share":
+                self._add_share_paths(paths)
+            else:
+                with self._lock:
+                    self._project_files += [str(p) for p in paths]
             return
         f = files[0]
         path = f.get("pywebviewFullPath") if isinstance(f, dict) else f
@@ -169,7 +176,8 @@ class Api:
                 "share_auto_accept": bool(s.get("share_auto_accept", True)),
                 "share_trusted": len(s.get("share_trusted") or {}),
                 "share_folder": str(download_dir(s, "LocalSend")),
-                "downloader": s.get("downloader_ui") or {}, "settings_open": s.get("settings_open") or {}}
+                "downloader": s.get("downloader_ui") or {}, "settings_open": s.get("settings_open") or {},
+                "sidebar_collapsed": bool(s.get("sidebar_collapsed", False)), "last_page": s.get("last_page") or "projects"}
 
     # ------------------------------------------------------------------ start-up
     def init(self) -> dict:
@@ -179,7 +187,7 @@ class Api:
     def set_setting(self, key: str, value) -> dict:
         allowed = {"download_dir", "subfolder_per_module", "ytdlp_channel", "sub_langs", "whisper_model",
                    "downloader_ui", "reduce_effects", "share_alias", "share_visible_at_start", "share_pin_on",
-                   "share_pin", "share_auto_accept", "settings_open"}
+                   "share_pin", "share_auto_accept", "settings_open", "sidebar_collapsed", "last_page"}
         if key not in allowed:
             return {"ok": False, "error": f"Unknown setting {key}"}
         if key == "share_alias":
@@ -211,7 +219,7 @@ class Api:
         return path
 
     def open_folder(self, which: str = "downloads") -> None:
-        open_path(models_dir() if which == "models" else download_dir(self._settings, "YouTube"))
+        open_path(models_dir() if which == "models" else download_dir(self._settings, "Downloader"))
 
     def read_clipboard(self) -> str:
         try:
@@ -240,6 +248,13 @@ class Api:
         return {"ok": True, "info": info.to_dict()}
 
     # ------------------------------------------------------------------ downloads
+    @staticmethod
+    def _download_name(typed, info) -> str:
+        """The name typed in the pop-up, unless it's still the title it was filled in with
+        (then yt-dlp's own naming, with the video ID, is kept)."""
+        name = safe_name(typed or "")
+        return "" if not name or name == safe_name(info.title) else name
+
     def start_download(self, req: dict) -> dict:
         """req: url, mode ('Video'|'Audio only'), quality, format, clip_start, clip_end,
         subs, meta, transcribe, selected (playlist indexes, or None for a single video)."""
@@ -259,7 +274,7 @@ class Api:
         else:
             items = ",".join(str(i) for i in selected)
         o = DownloadOptions(
-            output_dir=str(download_dir(self._settings, "YouTube")),
+            output_dir=str(download_dir(self._settings, "Downloader")),
             mode="video" if video else "audio",
             quality=VIDEO_QUALITY.get(quality, "best"), container=fmt.lower() if video else "mp4",
             audio_format=(fmt.lower() if not video else "mp3"),
@@ -270,7 +285,8 @@ class Api:
             embed_metadata=bool(req.get("meta", True)),
             whole_playlist=whole, playlist_items=items,
             transcribe=bool(req.get("transcribe")),
-            whisper_model=self._settings.get("whisper_model", "small"))
+            whisper_model=self._settings.get("whisper_model", "small"),
+            file_name=self._download_name(req.get("name"), info))
         if o.transcribe and not whisper_models.is_downloaded(o.whisper_model):
             return {"ok": False, "error": f"The Whisper '{o.whisper_model}' model isn't downloaded. "
                                           "Get it in Settings > Whisper models."}
@@ -334,8 +350,9 @@ class Api:
             activity = dict(self._activity)
             splits = [self._splits[j].snapshot() for j in reversed(self._split_order)]
             dropped, self._dropped = self._dropped, None
+            project_files, self._project_files = self._project_files, []
         return {"jobs": jobs, "log": log, "tools": self._tool_results, "busy_tool": self._busy_tool,
-                "activity": activity, "model_dl": dict(self._model_dl), "splits": splits, "dropped": dropped,
+                "activity": activity, "model_dl": dict(self._model_dl), "splits": splits, "dropped": dropped, "project_files": project_files,
                 "share": self.share_state()}
 
     # ------------------------------------------------------------------ tools & updates
@@ -491,7 +508,7 @@ class Api:
             return {"ok": False, "error": str(e)}
         mode = "manual" if req.get("mode") == "manual" else "size"
         out = Path(info.path).parent if req.get("save", "next") == "next" else download_dir(self._settings, "Splitter")
-        job = SplitJob(info=info, out_dir=str(out), mode=mode)
+        job = SplitJob(info=info, out_dir=str(out), mode=mode, name=safe_name(req.get("name") or ""))
         if mode == "size":
             try:
                 job.max_mb = float(req.get("max_mb") or 350)
@@ -588,6 +605,27 @@ class Api:
             have.add(str(p))
             added += 1
         return added
+
+    # ------------------------------------------------------------------ projects (kanban)
+    def projects_load(self) -> dict:
+        return {"ok": True, "data": self._projects.load()}
+
+    def projects_save(self, doc) -> dict:
+        try:
+            self._projects.save(doc)
+            return {"ok": True}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": f"Couldn't save your projects: {e}"}
+
+    def projects_pick_files(self) -> dict:
+        return {"ok": True, "files": [str(p) for p in self._pick(False)]}
+
+    def projects_open_file(self, path: str) -> dict:
+        p = Path(str(path or ""))
+        if not str(path or "").strip() or not p.exists():
+            return {"ok": False, "error": "That file isn't there any more. It may have been moved or deleted."}
+        open_path(p)
+        return {"ok": True}
 
     def _pick(self, folder: bool):
         if not self._window:

@@ -60,15 +60,21 @@ async function call(name, ...args) {
 function bgImg(url) { return url ? `background-image:url('${esc(url)}')` : ""; }
 
 /* ------------------------------------------------------------------ navigation */
+const PAGE_NAMES = { projects: "Projects", downloader: "Downloader", splitter: "Splitter", share: "Share", settings: "Settings" };
 function navigate(page) {
-  $$(".rail-btn[data-page]").forEach((b) => {
+  if (!PAGE_NAMES[page]) page = "projects";
+  $$(".nav-item[data-page]").forEach((b) => {
     const on = b.dataset.page === page;
     b.classList.toggle("active", on);
     on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   });
-  ["downloader", "splitter", "share", "settings"].forEach((p) => ($(`#page-${p}`).hidden = page !== p));
+  Object.keys(PAGE_NAMES).forEach((p) => ($(`#page-${p}`).hidden = page !== p));
+  $("#crumbPage").textContent = PAGE_NAMES[page];
+  $("#panel").scrollTop = 0;
+  if (S.page !== page && S.api) call("set_setting", "last_page", page);
   S.page = page;
   call("set_page", page);                    // so a file dropped on the window goes to this page's module
+  if (page === "projects" && window.PJ) PJ.show();
   if (page === "downloader" && S.jobsData) renderQueue(S.jobsData);
   if (page === "splitter" && SP.jobs) renderSplits(SP.jobs);
   if (page === "share") { SH.sig = {}; if (SH.data) renderShare(SH.data); }
@@ -82,10 +88,10 @@ async function lookUp() {
   if (!url) { $("#url").focus(); return; }
   const btn = $("#lookupBtn");
   btn.disabled = true;
-  btn.innerHTML = '<span class="spin"></span>Looking up';
+  btn.innerHTML = '<span class="spin"></span>Fetching';
   const res = await call("look_up", url);
   btn.disabled = false;
-  btn.textContent = "Look up";
+  btn.textContent = "Fetch";
   if (!res.ok) { showError($("#lookupError"), res.error || "Couldn't look up that link."); return; }
   S.info = res.info; S.url = url;
   S.clip = { from: "", to: "" };
@@ -95,6 +101,9 @@ async function lookUp() {
 
 function openLookup() {
   const i = S.info;
+  $("#dlNameLabel").textContent = i.is_playlist ? "Folder name" : "File name";
+  $("#dlName").value = i.title || "";
+  $("#dlNameExt").textContent = i.is_playlist ? "The videos are saved inside a folder with this name." : "";
   const len = i.is_playlist ? `${i.count} videos` : fmtDur(i.duration);
   const meta = [i.uploader, i.is_playlist ? `${i.count} videos` : fmtDur(i.duration),
     i.is_playlist && i.total_duration ? `${fmtDur(i.total_duration)} total` : ""].filter(Boolean);
@@ -190,6 +199,7 @@ async function startDownload() {
     clip_start: S.clip.from, clip_end: S.clip.to,
     subs: S.subs, meta: S.meta, transcribe: S.transcribe,
     selected: S.info.is_playlist ? [...S.selected] : null,
+    name: $("#dlName").value,
   };
   const btn = $("#dlBtn");
   btn.disabled = true;
@@ -301,6 +311,7 @@ function renderQueue(jobs) {
   const active = jobs.filter((j) => j.state === "queued" || LIVE.includes(j.state)).length;
   $("#queueChip").hidden = !active;
   $("#queueCount").textContent = `${active} in queue`;
+  $$(".dl-count").forEach((el) => { el.hidden = !active; el.textContent = active; });
   if ($("#page-downloader").hidden) return;           // drawn when the page is opened
   renderList($("#queue"), jobs.map((j) => {
     const v = jobView(j);
@@ -314,6 +325,7 @@ function renderQueue(jobs) {
         if (j.is_playlist) actions.push(`<button class="btn small" data-expand="${j.id}" aria-expanded="${v.open}">${v.open ? "Hide videos" : "Show videos"}${v.open ? ICON.up : ICON.down}</button>`);
         if (j.has_files) actions.push(`<button class="btn green" data-show="${j.id}">Show file</button>`);
         if (j.state === "failed") actions.push(`<button class="btn red" data-why="${j.id}">Why did it fail?</button>`);
+        else if (j.state === "done" && j.error) actions.push(`<button class="btn red" data-why="${j.id}">What failed?</button>`);
         if (j.state === "queued" || v.live) actions.push(`<button class="btn red icon" data-cancel="${j.id}" aria-label="Cancel">${ICON.x}</button>`);
         const chip = { done: "e", failed: "c", cancelled: "", queued: "" }[j.state] ?? "w";
         const items = j.is_playlist && v.open ? `<div class="job-items">${j.items.map((it) => `
@@ -327,7 +339,7 @@ function renderQueue(jobs) {
               <div class="job-meta" data-f="meta"></div>
             </div>
             ${actions.join("")}
-          </div>${items}${showErr ? `<div class="error" style="margin:0 12px 12px">${esc(j.error)}</div>` : ""}</div>`;
+          </div>${items}${showErr ? `<div class="error" style="margin:0 12px 12px;white-space:pre-wrap;user-select:text">${esc(j.error)}</div>` : ""}</div>`;
       },
       patch: (el) => {
         $('[data-f="status"]', el).textContent = v.status;
@@ -353,7 +365,7 @@ function renderQueue(jobs) {
         }
       },
     };
-  }), '<div class="empty">Nothing here yet. Paste a link above and press Look up.</div>');
+  }), '<div class="empty">Nothing here yet. Paste a link above and press Fetch.</div>');
 }
 
 /* ------------------------------------------------------------------ settings */
@@ -488,18 +500,27 @@ function modelAction(m, anyBusy) {
   return `<button class="btn small ${m.downloaded ? "red" : ""}" data-model="${esc(m.name)}" data-has="${m.downloaded}" style="min-width:92px" ${anyBusy || dl.active ? "disabled" : ""}>${label}</button>`;
 }
 
+const TOOL_ORDER = ["ytdlp", "ffmpeg", "deno", "whisper"];
 function renderStatusDot() {
-  const rs = Object.values(S.tools);
-  const dot = $("#statusDot");
-  let cls = "", text = "Tools not checked yet";
-  if (rs.length) {
-    if (rs.some((r) => ["not_installed", "error"].includes(r.status))) { cls = "bad"; text = "A tool is missing. See Settings"; }
-    else if (rs.some((r) => r.status === "update_available")) { cls = "update"; text = "An update is available"; }
-    else { cls = "ok"; text = "Tools ready"; }
-  }
-  dot.className = "status-dot " + cls;
-  dot.title = text;
-  dot.setAttribute("aria-label", text);
+  // the sidebar's Tools list: green when a tool is up to date, red when it needs attention
+  const rs = TOOL_ORDER.map((k) => S.tools[k]).filter(Boolean);
+  const bad = rs.filter((r) => r.status !== "up_to_date");
+  const sum = !rs.length ? "Not checked" : bad.length ? `${bad.length} need${bad.length === 1 ? "s" : ""} attention` : "All up to date";
+  $("#toolsSum").textContent = sum;
+  const short = (v) => String(v || "").split(/[\s-]/)[0].slice(0, 14);
+  $("#sideTools").innerHTML = rs.length ? rs.map((r) => {
+    const ok = r.status === "up_to_date";
+    const name = (TOOL_NAMES[r.key] || [r.name])[0];
+    const ver = ok ? short(r.installed)
+      : r.status === "update_available" ? `Update to ${short(r.latest)}`
+      : r.status === "not_installed" ? "Not installed" : r.status === "error" ? "Problem" : "Unknown";
+    const hint = ok ? `${name} ${r.installed} is up to date` : `${name}: ${r.status_text || ver}. Open Settings to fix it`;
+    return `<button class="tool-line${ok ? "" : " bad"}" data-goto="settings" title="${esc(hint)}"><span class="tl-dot" aria-hidden="true"></span><span class="tl-n">${esc(name)}</span><span class="tl-v">${esc(ver)}</span></button>`;
+  }).join("") : `<button class="tool-line idle" data-goto="settings" title="Check for updates in Settings"><span class="tl-dot" aria-hidden="true"></span><span class="tl-n">Check in Settings</span></button>`;
+  const dot = $("#railToolsDot");
+  dot.className = "tdot" + (!rs.length ? "" : bad.length ? " bad" : " ok");
+  $("#railTools").dataset.tip = `Tools: ${sum.toLowerCase()}`;
+  $("#railTools").setAttribute("aria-label", `Tools: ${sum.toLowerCase()}`);
 }
 
 async function checkTools() {
@@ -547,6 +568,7 @@ async function poll() {
   renderSplits(res.splits || []);
   if (res.share) onShare(res.share);
   if (res.dropped) handleVideoResult(res.dropped);
+  if (res.project_files && res.project_files.length && window.PJ) PJ.addFiles(res.project_files);
   if (res.log.length) {
     res.log.forEach((l) => console.log(`[V.A.L ${l.time}] ${l.text}`));   // visible with python main.py --debug
     S.logSeq = res.log[res.log.length - 1].seq;
@@ -582,7 +604,17 @@ function wire() {
   wireTips();
   wireSplitter();
   wireShare();
-  $$(".rail-btn[data-page]").forEach((b) => b.addEventListener("click", () => navigate(b.dataset.page)));
+  $$(".nav-item[data-page]").forEach((b) => b.addEventListener("click", () => navigate(b.dataset.page)));
+  $$(".share-vis").forEach((b) => b.addEventListener("click", toggleVisible));
+  $("#sideTools").addEventListener("click", (e) => { if (e.target.closest("[data-goto]")) navigate("settings"); });
+  $("#railTools").addEventListener("click", () => navigate("settings"));
+  const side = (collapsed) => {
+    document.body.classList.toggle("side-collapsed", collapsed);
+    $("#tip").hidden = true;
+    if (S.api) call("set_setting", "sidebar_collapsed", collapsed);
+  };
+  $("#sideCollapse").addEventListener("click", () => side(true));
+  $("#sideExpand").addEventListener("click", () => side(false));
   $("#linkForm").addEventListener("submit", (e) => { e.preventDefault(); lookUp(); });
   $("#pasteBtn").addEventListener("click", async () => {
     let text = "";
@@ -772,6 +804,8 @@ function handleVideoResult(res) {
 function openSplit(info) {
   SP.info = info; SP.cuts = []; SP.skip = new Set(); SP.pos = 0;
   $("#splitName").textContent = info.name;
+  $("#splitNameIn").value = info.name.replace(/\.[^.]+$/, "");
+  previewSplitName();
   $("#splitLen").textContent = fmtDur(info.duration);
   const meta = [fmtSize(info.size), fmtDur(info.duration)];
   if (info.height) meta.push(`${info.height}p${info.fps ? " · " + Math.round(info.fps) + " fps" : ""}`);
@@ -908,8 +942,15 @@ function joinPart(n) {
   renderSplit();
 }
 
+function previewSplitName() {
+  if (!SP.info) return;
+  const ext = (SP.info.name.match(/\.[^.]+$/) || [""])[0];
+  const name = $("#splitNameIn").value.replace(/[<>:"/\\|?*]/g, " ").replace(/\s+/g, " ").trim().replace(/[ .]+$/, "") || SP.info.name.replace(/\.[^.]+$/, "");
+  $("#splitNamePreview").textContent = `Saved as ${name}\\${name} - part 01${ext}, part 02…`;
+}
+
 async function startSplit() {
-  const req = { path: SP.info.path, mode: SP.mode, max_mb: SP.size, save: SP.save };
+  const req = { path: SP.info.path, mode: SP.mode, max_mb: SP.size, save: SP.save, name: $("#splitNameIn").value };
   if (SP.mode === "manual") {
     req.cuts = SP.cuts;
     req.keep = manualParts().map((_, k) => k + 1).filter((n) => !SP.skip.has(n));
@@ -928,6 +969,7 @@ function renderSplits(jobs) {
   const active = jobs.filter((j) => ["queued", "running"].includes(j.state)).length;
   $("#splitChip").hidden = !active;
   $("#splitCount").textContent = `${active} splitting`;
+  $$(".sp-count").forEach((el) => { el.hidden = !active; el.textContent = active; });
   if ($("#page-splitter").hidden) return;
   renderList($("#splits"), jobs.map((j) => {
     const live = j.state === "running";
@@ -987,6 +1029,7 @@ function wireSplitter() {
     else if (b.id === "pvFwd") setPos(SP.pos + 10);
     else if (b.id === "splitGo") startSplit();
   });
+  $("#splitNameIn").addEventListener("input", previewSplitName);
   $("#sizeCustom").addEventListener("input", (e) => { const v = parseFloat(e.target.value); if (v >= 5) { SP.size = v; renderSplit(); } });
   $("#posBox").addEventListener("change", (e) => {
     const t = parseTime(e.target.value);
@@ -1083,11 +1126,33 @@ function onShare(d) {
   (d.events || []).forEach((ev) => { if (ev.kind === "message") toast(`Message from ${ev.from} · see Share`, 4000); });
   renderAsk(d.ask);
   const live = (d.transfers || []).some((t) => ["waiting", "sending", "receiving"].includes(t.state));
-  $("#shareBadge").hidden = !(live || d.ask);
+  $$(".share-badge").forEach((el) => (el.hidden = !(live || d.ask)));
+  renderSideVis(d);
   const pinRow = (d.transfers || []).find((t) => t.need_pin);
   if (pinRow && SH.pinFor !== pinRow.id && $("#shPinOverlay").hidden) openPin(pinRow);
   if (S.page === "share") renderShare(d);
   if (S.page === "settings" && changed("settings", [d.visible, d.port, d.protocol])) renderSections();
+}
+
+function renderSideVis(d) {
+  const text = d.starting ? "Starting…" : d.visible ? `Visible as ${d.alias}` : "Hidden on the network";
+  $$(".share-vis").forEach((b) => {
+    b.classList.toggle("on", !!d.visible);
+    b.disabled = !!d.starting;
+    b.setAttribute("aria-label", d.visible ? `${text}. Click to hide this PC` : `${text}. Click to be visible to LocalSend devices`);
+    if (b.dataset.tip !== undefined) b.dataset.tip = text;
+  });
+  $$(".vis-text").forEach((t) => (t.textContent = text));
+  $("#headDevice").textContent = d.alias || "";
+}
+async function toggleVisible() {
+  const on = !(SH.data && SH.data.visible);
+  $$(".share-vis").forEach((b) => (b.disabled = true));
+  const r = await call("share_set_visible", on);
+  if (r.share) onShare(r.share);
+  if (!r.ok) toast(r.error || "Couldn't change that", 5000);
+  $$(".share-vis").forEach((b) => (b.disabled = false));
+  schedulePoll(0);
 }
 
 function renderShare(d) {
@@ -1311,6 +1376,8 @@ async function start() {
   const init = await call("init");
   S.settings = init.settings || {};
   document.body.classList.toggle("lite", !!S.settings.reduce_effects);
+  document.body.classList.toggle("side-collapsed", !!S.settings.sidebar_collapsed);
+  $("#headDevice").textContent = S.settings.share_alias || "";
   S.models = init.models || [];
   S.tools = init.tools || {};
   const ui = S.settings.downloader || {};
@@ -1329,6 +1396,7 @@ async function start() {
     SP.mode = u.mode || SP.mode; SP.size = u.max_mb || SP.size; SP.save = u.save || SP.save;
   }
   renderStatusDot();
+  navigate(S.settings.last_page || "projects");
   onShare(await call("share_state"));
   poll();
   pollLoop();

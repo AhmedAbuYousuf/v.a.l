@@ -35,7 +35,7 @@ def test_video_1080_mp4(tmp_path):
     assert val_after(a, "-S") == "res:1080,ext"
     assert val_after(a, "--merge-output-format") == "mp4"
     assert "--no-playlist" in a and "-x" not in a
-    assert val_after(a, "-o") == "%(title)s [%(id)s].%(ext)s"
+    assert val_after(a, "-o") == "%(title).120B [%(id)s].%(ext)s"
 
 
 def test_video_best_mkv(tmp_path):
@@ -76,7 +76,7 @@ def test_playlist(tmp_path):
     a = build_args(opts(tmp_path, whole_playlist=True, playlist_items="1-5, 8"))
     assert "--yes-playlist" in a and "--ignore-errors" in a
     assert val_after(a, "-I") == "1-5,8"
-    assert val_after(a, "-o").startswith("%(playlist_title)s/")
+    assert val_after(a, "-o").startswith("%(playlist_title).80B/")
 
 
 def test_tools_passed_when_present(tmp_path, monkeypatch):
@@ -163,6 +163,26 @@ def test_run_job_failure_message(monkeypatch, tmp_path):
     engine.run_job(job, lambda j: None, lambda l: None)
     assert job.state == engine.JobState.FAILED
     assert job.error.startswith("YouTube wants a signed-in session")
+
+
+def test_swallowed_error_is_shown_on_the_job(monkeypatch, tmp_path):
+    """yt-dlp's CLI defaults swallow download errors (retcode 1): the job must still say why."""
+    def fail(o, url):
+        o["logger"].error("ERROR: [facebook] 123: Cannot parse data; please report this issue on GitHub")
+        return 1
+    install_fake_ytdlp(monkeypatch, fail)
+    job = engine.Job(url="https://www.facebook.com/watch?v=123", title="t", options=opts(tmp_path))
+    engine.run_job(job, lambda j: None, lambda l: None)
+    assert job.state == engine.JobState.FAILED
+    assert "couldn't read this Facebook page" in job.error and "Cannot parse data" in job.error
+    assert "See the log" not in job.error and job.detail.startswith("yt-dlp couldn't read")
+
+
+def test_failed_without_message(monkeypatch, tmp_path):
+    install_fake_ytdlp(monkeypatch, lambda o, url: 1)
+    job = engine.Job(url="u", title="t", options=opts(tmp_path))
+    engine.run_job(job, lambda j: None, lambda l: None)
+    assert job.state == engine.JobState.FAILED and "without saying why" in job.error
 
 
 def test_cancel_during_download(monkeypatch, tmp_path):
@@ -255,3 +275,17 @@ def test_transcribe_job_with_fake_model(monkeypatch, tmp_path):
 def test_transcribe_without_model_is_clear(tmp_path):
     with pytest.raises(RuntimeError, match="isn't downloaded"):
         transcribe._load("small")
+
+
+def test_own_file_name():
+    from val.modules.downloader.options import DownloadOptions, output_template
+    assert output_template(DownloadOptions(output_dir="x", file_name="My clip 100%")) == "My clip 100%%.%(ext)s"
+    pl = DownloadOptions(output_dir="x", file_name="Course", whole_playlist=True)
+    assert output_template(pl).startswith("Course/%(playlist_index)03d")
+
+
+def test_safe_name():
+    from val.config import safe_name
+    assert safe_name('  a/b:c?  ') == "a b c"
+    assert safe_name("CON") == "_CON"
+    assert safe_name("name. ") == "name"

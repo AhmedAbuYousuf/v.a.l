@@ -60,6 +60,12 @@ h1, h2 { font-family: var(--display); margin: 0; font-weight: 600; }
 .hl { color: #E4DEF3; font-weight: 600; font-variant-numeric: tabular-nums; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--wisteria-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 
+/* ---------- name before saving ---------- */
+.namerow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.namelabel { font-weight: 600; font-size: 13px; flex: 0 0 auto; min-width: 110px; }
+.namerow .text-in { flex: 1 1 320px; }
+.nameext { margin: 0; flex-basis: 100%; padding-left: 122px; }
+
 /* ---------- share ---------- */
 .mark.share { background: linear-gradient(140deg, var(--wisteria), var(--emerald)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), inset 0 -2px 6px rgba(26,17,48,0.25), 0 6px 16px rgba(61,217,160,0.28); }
 .rail-badge { position: absolute; top: 4px; right: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }

@@ -81,3 +81,16 @@ class Settings:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
         os.replace(tmp, self.path)
+
+
+_BAD_NAME = __import__("re").compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def safe_name(name: str, limit: int = 150) -> str:
+    """A name the user typed, made safe for a Windows file or folder name ("" if nothing usable is left)."""
+    name = _BAD_NAME.sub(" ", str(name or ""))
+    name = " ".join(name.split())[:limit].rstrip(" .")
+    if name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                                      *(f"LPT{i}" for i in range(1, 10))}:
+        name = "_" + name
+    return name

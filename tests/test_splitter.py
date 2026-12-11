@@ -166,3 +166,12 @@ def test_only_oversized_parts_are_recut(video, tmp_path, monkeypatch):
     assert names == [f"My stream 100% - part {i:02d}.mp4" for i in range(1, len(names) + 1)]
     assert abs(sum(e.probe(f).duration for f in job.files) - info.duration) < 0.8
     assert sorted(p.name for p in Path(job.out_dir).iterdir()) == sorted(names)   # no temp files left
+
+
+def test_own_name_for_parts(video, tmp_path):
+    info = e.probe(str(video))
+    job = e.SplitJob(info=info, out_dir=str(tmp_path), mode="manual", cuts=[20], name="Episode 4")
+    e.run_split(job, lambda j: None, lambda l: None)
+    assert job.state == e.SplitState.DONE, job.error
+    assert [Path(f).relative_to(tmp_path).as_posix() for f in job.files] == \
+        ["Episode 4/Episode 4 - part 01.mp4", "Episode 4/Episode 4 - part 02.mp4"]
