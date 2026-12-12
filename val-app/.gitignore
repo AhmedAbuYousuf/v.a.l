@@ -1,6 +1,0 @@
-.venv/
-data/
-downloads/
-__pycache__/
-.pytest_cache/
-*.pyc

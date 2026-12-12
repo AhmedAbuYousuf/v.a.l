@@ -158,7 +158,12 @@ class Component:
         try:
             latest = self.latest()
         except Exception as e:
-            return CheckResult(inst, None, Status.ERROR, f"Couldn't reach the update server ({e}).")
+            if not inst.version:
+                why = inst.note or f"It isn't in V.A.L's tools folder ({tools_dir()}) or on PATH."
+                return CheckResult(inst, None, Status.NOT_INSTALLED,
+                                   f"{why} The update server couldn't be reached to see the latest version ({e}).")
+            return CheckResult(inst, None, Status.ERROR,
+                               f"Installed and working. Couldn't reach the update server to look for a newer version ({e}).")
         if not inst.version:
             return CheckResult(inst, latest, Status.NOT_INSTALLED, inst.note)
         newer = is_newer(latest, inst.version)
@@ -295,6 +300,17 @@ class Deno(Component):
 
 # --------------------------------------------------------------------------- ffmpeg
 _GYAN = "https://www.gyan.dev/ffmpeg/builds/"
+_GYAN_GITHUB = "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest"
+
+
+def _github_ffmpeg() -> tuple[str, str]:
+    """(version, download URL) of gyan.dev's essentials build, from its GitHub mirror."""
+    rel = net.get_json(_GYAN_GITHUB)
+    for a in rel.get("assets", []):
+        name = a.get("name", "")
+        if name.endswith("-essentials_build.zip"):
+            return str(rel.get("tag_name") or name.split("-")[1]).lstrip("v"), a["browser_download_url"]
+    raise RuntimeError("No essentials build in the latest GitHub release.")
 
 
 class FFmpeg(Component):
@@ -314,7 +330,14 @@ class FFmpeg(Component):
 
     def latest(self) -> str:
         # Latest stable FFmpeg release, as published by gyan.dev (the builds ffmpeg.org links for Windows).
-        return net.get_text(_GYAN + "ffmpeg-release-essentials.zip.ver").split()[0]
+        # gyan.dev is sometimes down (HTTP 503); the same builds are on GitHub.
+        try:
+            return net.get_text(_GYAN + "ffmpeg-release-essentials.zip.ver").split()[0]
+        except Exception as first:  # noqa: BLE001
+            try:
+                return _github_ffmpeg()[0]
+            except Exception:  # noqa: BLE001
+                raise first
 
     def check(self) -> CheckResult:
         result = super().check()
@@ -335,9 +358,19 @@ class FFmpeg(Component):
         with tempfile.TemporaryDirectory() as td:
             zip_path = Path(td) / "ffmpeg.zip"
             progress("Downloading ffmpeg (about 100 MB)", 0.0)
+            show = lambda f: progress("Downloading ffmpeg (about 100 MB)", f)  # noqa: E731
             try:
-                net.download(_GYAN + "ffmpeg-release-essentials.zip", zip_path,
-                             lambda f: progress("Downloading ffmpeg (about 100 MB)", f), cancel=cancel)
+                try:
+                    net.download(_GYAN + "ffmpeg-release-essentials.zip", zip_path, show, cancel=cancel)
+                except net.DownloadCancelled:
+                    raise
+                except Exception as first:  # noqa: BLE001  gyan.dev down: same build from GitHub
+                    try:
+                        url = _github_ffmpeg()[1]
+                    except Exception:  # noqa: BLE001
+                        raise first
+                    progress("gyan.dev isn't answering, downloading from GitHub instead", 0.0)
+                    net.download(url, zip_path, show, cancel=cancel)
             except net.DownloadCancelled:
                 raise UpdateCancelled()
             progress(INSTALLING, None)
@@ -364,8 +397,265 @@ class Whisper(Component):
         return "faster-whisper updated." + _restart_note("faster_whisper")
 
 
+# --------------------------------------------------------------------------- Tesseract (Extractor)
+_UBM = "https://api.github.com/repos/UB-Mannheim/tesseract/releases/latest"
+
+
+def tesseract_home() -> Path:
+    """Where V.A.L installs its own Tesseract: <data>/tools/tesseract."""
+    return tools_dir().parent / "tesseract"
+
+
+def find_tesseract() -> Path | None:
+    """V.A.L's own copy, then PATH, then the usual Windows install folders."""
+    own = tesseract_home() / exe_name("tesseract")
+    if own.exists():
+        return own
+    found = shutil.which("tesseract")
+    if found:
+        return Path(found)
+    if sys.platform == "win32":
+        import os
+        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", ""),
+                     os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")):
+            p = Path(base) / "Tesseract-OCR" / "tesseract.exe"
+            if base and p.exists():
+                return p
+    return None
+
+
+_UBM_DIR = "https://digi.bib.uni-mannheim.de/tesseract/"
+
+
+def _ubm_installer() -> tuple[str, str]:
+    """(version, URL) of UB Mannheim's 64-bit Windows installer, the build Tesseract's own docs point to.
+    Tried in turn: GitHub's release list, the "latest release" page on GitHub, UB Mannheim's own folder."""
+    import re
+    import urllib.request
+    errors = []
+    try:
+        rel = net.get_json(_UBM)
+        for a in rel.get("assets", []):
+            name = a.get("name", "")
+            if "w64-setup" in name and name.endswith(".exe"):
+                return str(rel.get("tag_name") or "").lstrip("v"), a["browser_download_url"]
+        errors.append("GitHub: no Windows installer in the latest release")
+    except Exception as e:  # noqa: BLE001  (GitHub's API allows 60 lookups an hour without signing in)
+        errors.append(f"GitHub: {e}")
+    try:
+        # github.com/<repo>/releases/latest redirects to the newest tag; the file name follows from it
+        with net._open("https://github.com/UB-Mannheim/tesseract/releases/latest", 20) as r:
+            tag = r.geturl().rstrip("/").rsplit("/", 1)[-1]
+        version = tag.lstrip("v")
+        if re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", version):
+            return version, (f"https://github.com/UB-Mannheim/tesseract/releases/download/{tag}/"
+                             f"tesseract-ocr-w64-setup-{version}.exe")
+        errors.append(f"GitHub page: unexpected tag {tag}")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"GitHub page: {e}")
+    try:
+        page = net.get_text(_UBM_DIR)
+        found = [v for v in re.findall(r"tesseract-ocr-w64-setup-v?(\d+\.\d+\.\d+(?:\.\d+)?)\.exe", page)]
+        if found:
+            best = max(found, key=lambda v: [int(x) for x in v.split(".")])
+            name = re.search(r"(tesseract-ocr-w64-setup-v?" + re.escape(best) + r"\.exe)", page).group(1)
+            return best, _UBM_DIR + name
+        errors.append("UB Mannheim: no installer listed")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"UB Mannheim: {e}")
+    _ = urllib.request
+    raise RuntimeError("Couldn't find Tesseract's Windows installer (" + "; ".join(errors) + ").")
+
+
+def _run_elevated(exe: Path, params: str) -> int:
+    """Run an installer that needs administrator rights: Windows shows its "allow this app" prompt.
+    Returns the exit code (1223 if the prompt was declined)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong), ("hwnd", wintypes.HWND),
+                    ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                    ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+                    ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                    ("dwHotKey", wintypes.DWORD), ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+    info = SHELLEXECUTEINFOW()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = 0x00000040                      # SEE_MASK_NOCLOSEPROCESS: keep a handle to wait on
+    info.lpVerb = "runas"                        # ask for administrator rights
+    info.lpFile = str(exe)
+    info.lpParameters = params
+    info.nShow = 0
+    if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):
+        err = ctypes.GetLastError()
+        if err == 1223:
+            return 1223
+        raise OSError(err, f"Couldn't start the installer (Windows error {err}).")
+    try:
+        ctypes.windll.kernel32.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
+        code = wintypes.DWORD()
+        ctypes.windll.kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        return int(code.value)
+    finally:
+        ctypes.windll.kernel32.CloseHandle(info.hProcess)
+
+
+def _other_installs() -> list[Path]:
+    """Tesseract folders installed outside V.A.L (Program Files, or where the installer's registry entry points)."""
+    import os
+    found = []
+    if sys.platform == "win32":
+        try:
+            import winreg
+            for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                for view in (0, getattr(winreg, "KEY_WOW64_64KEY", 0), getattr(winreg, "KEY_WOW64_32KEY", 0)):
+                    try:
+                        with winreg.OpenKey(root, r"SOFTWARE\Tesseract-OCR", 0, winreg.KEY_READ | view) as k:
+                            found.append(Path(winreg.QueryValueEx(k, "InstallDir")[0]))
+                    except OSError:
+                        pass
+        except ImportError:
+            pass
+        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", ""),
+                     os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")):
+            if base:
+                found.append(Path(base) / "Tesseract-OCR")
+    out = []
+    for f in found:
+        if (f / exe_name("tesseract")).exists() and f.resolve() != tesseract_home().resolve() and f not in out:
+            out.append(f)
+    return out
+
+
+def _copy_install(src: Path, dest: Path, progress: Progress) -> bool:
+    """Copy a working Tesseract folder into V.A.L's tools folder (it runs from any folder)."""
+    progress(f"Copying Tesseract from {src} to {dest}", None)
+    tmp = dest.with_name(dest.name + ".new")
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(src, tmp, ignore=shutil.ignore_patterns("*.html", "doc"))
+    shutil.rmtree(dest, ignore_errors=True)
+    tmp.rename(dest)
+    return (dest / exe_name("tesseract")).exists()
+
+
+def _winget_install(dest: Path) -> bool:
+    """Install with winget, Windows' own package manager, when the download sites can't be reached."""
+    winget = shutil.which("winget")
+    if not winget:
+        return False
+    r = subprocess.run([winget, "install", "--id", "UB-Mannheim.TesseractOCR", "--exact", "--silent",
+                        "--accept-package-agreements", "--accept-source-agreements", "--location", str(dest)],
+                       capture_output=True, text=True, creationflags=_NO_WINDOW)
+    return r.returncode == 0 or find_tesseract() is not None
+
+
+class Tesseract(Component):
+    key = "tesseract"
+    name = "Tesseract"
+    description = "Reads the text in images for the Extractor. Over 100 languages."
+
+    def installed(self) -> Installed:
+        path = find_tesseract()
+        if not path:
+            return Installed(None)
+        first = (run([str(path), "--version"]).splitlines() or [""])[0]   # "tesseract v5.5.0.20241111" / "tesseract 5.3.4"
+        parts = first.split()
+        version = parts[1].lstrip("v") if len(parts) > 1 else None
+        note = "" if path.parent == tesseract_home() else "System copy."
+        return Installed(version, str(path), note)
+
+    def latest(self) -> str:
+        return _ubm_installer()[0]
+
+    def check(self) -> CheckResult:
+        res = super().check()
+        if res.status == Status.NOT_INSTALLED:          # what to do is more useful than why the lookup failed
+            res = CheckResult(res.installed, res.latest, res.status,
+                              "Press Install: V.A.L downloads it, or uses winget if the download sites don't answer.")
+        return res
+
+    def update_supported(self) -> tuple[bool, str]:
+        if sys.platform != "win32":
+            return False, "Install Tesseract with your package manager (for example: sudo apt install tesseract-ocr)."
+        return True, ""
+
+    def update(self, progress: Progress, cancel: threading.Event | None = None) -> str:
+        ok, why = self.update_supported()
+        if not ok:
+            raise RuntimeError(why)
+        dest = tesseract_home()
+        existing = _other_installs()
+        if existing and _copy_install(existing[0], dest, progress):
+            _ensure_pillow(progress, cancel)
+            return (f"Tesseract copied into V.A.L's folder ({dest}). The copy in {existing[0]} isn't needed any more; "
+                    "you can remove it in Windows Settings > Apps.")
+        try:
+            version, url = _ubm_installer()
+        except Exception as e:  # noqa: BLE001
+            progress("The download sites didn't answer. Trying winget (Windows' own installer)…", None)
+            if _winget_install(dest):
+                _ensure_pillow(progress, cancel)
+                return "Tesseract installed with winget."
+            raise RuntimeError(f"{e} winget wasn't able to install it either. You can install Tesseract yourself from "
+                               "github.com/UB-Mannheim/tesseract/wiki; V.A.L finds it in Program Files.") from e
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = Path(tmp) / url.rsplit("/", 1)[-1]
+            msg = f"Downloading Tesseract {version} (about 50 MB)"
+            progress(msg, 0.0)
+            try:
+                net.download(url, setup, lambda f: progress(msg, f), cancel=cancel)
+            except net.DownloadCancelled:
+                raise UpdateCancelled()
+            except Exception as e:  # noqa: BLE001
+                progress("The download didn't work. Trying winget (Windows' own installer)…", None)
+                if _winget_install(dest):
+                    _ensure_pillow(progress, cancel)
+                    return "Tesseract installed with winget."
+                raise RuntimeError(f"Couldn't download Tesseract ({e}), and winget couldn't install it either. You can "
+                                   "install it yourself from github.com/UB-Mannheim/tesseract/wiki; V.A.L finds it in "
+                                   "Program Files.") from e
+            progress(INSTALLING, None)
+            dest.mkdir(parents=True, exist_ok=True)
+            # NSIS installer: /S = silent, /D = folder (must come last, unquoted). Windows may ask to allow it.
+            try:
+                code = subprocess.run([str(setup), "/S", f"/D={dest}"], creationflags=_NO_WINDOW).returncode
+            except OSError as e:
+                if getattr(e, "winerror", None) != 740:          # 740: the installer needs administrator rights
+                    raise
+                progress("Windows is asking for permission to install Tesseract. Choose Yes.", None)
+                code = _run_elevated(setup, f'/S /D={dest}')
+            if code == 1223:
+                raise RuntimeError("Tesseract wasn't installed because Windows' permission prompt was declined. "
+                                   "Press Install again and choose Yes.")
+            # the installer can hand over to helpers (removing an older copy first) and return early: wait for it
+            import time
+            for _ in range(240):
+                if (dest / "tesseract.exe").exists() or _other_installs():
+                    break
+                time.sleep(0.5)
+            if not (dest / "tesseract.exe").exists():
+                others = _other_installs()             # it ignored the folder it was given and used its old one
+                if not (others and _copy_install(others[0], dest, progress)):
+                    raise RuntimeError(f"The Tesseract installer finished (code {code}) but Tesseract isn't in {dest} "
+                                       "or Program Files. Press Install to try again.")
+                _ensure_pillow(progress, cancel)
+                return (f"Tesseract {version} installed. The installer put it in {others[0]}, so V.A.L copied it into "
+                        f"{dest}; you can remove the copy in {others[0]} in Windows Settings > Apps.")
+        _ensure_pillow(progress, cancel)
+        return f"Tesseract {version} installed."
+
+
+def _ensure_pillow(progress: Progress, cancel: threading.Event | None = None) -> None:
+    """The Extractor needs Pillow to read images; install it if this Python doesn't have it."""
+    try:
+        importlib.import_module("PIL")
+    except ImportError:
+        pip_install(["Pillow"], progress, cancel=cancel)
+
+
 def default_components(settings: Settings) -> list[Component]:
-    return [YtDlp(settings), Deno(), FFmpeg(), Whisper()]
+    return [YtDlp(settings), Deno(), FFmpeg(), Whisper(), Tesseract()]
 
 
 def ytdlp_tool_options() -> dict:

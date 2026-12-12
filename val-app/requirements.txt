@@ -1,7 +1,0 @@
-# V.A.L
-pywebview>=5.0         # the app window (uses Edge WebView2 on Windows, built into Windows 10/11)
-yt-dlp[default]        # includes yt-dlp-ejs (YouTube JS challenge solver)
-faster-whisper         # offline transcription
-cryptography           # Share: the encryption certificate LocalSend devices expect
-# Deno and ffmpeg are binaries, not pip packages: install them from
-# Settings > Tools & updates (V.A.L keeps its own copies).

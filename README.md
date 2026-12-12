@@ -1,6 +1,6 @@
 # V.A.L
 
-A personal assistant desktop app (Python core, web UI in a pywebview window). Modules: Projects (kanban boards), Downloader, Splitter and Share (LocalSend).
+A personal assistant desktop app (Python core, web UI in a pywebview window). Modules: Projects (kanban boards), Downloader, Splitter, Share (LocalSend) and Extractor (text from images).
 
 ## Run it
 
@@ -34,6 +34,25 @@ A projects window with one kanban board per project (it starts with Reading Goal
   last. The **‹ ›** buttons move it one column without a mouse.
 - Saved automatically to `data/projects/projects.json` (with `projects.json.bak`, refreshed every 10 minutes at most).
 
+## Extractor
+
+Reads the text in photos, scans and screenshots, offline, with Tesseract (over 100 languages).
+
+- **First time:** install Tesseract from Settings > Tools & updates (or the button on the Extractor page). V.A.L
+  downloads UB Mannheim's Windows installer and puts it in `data\tools\tesseract`. Windows may ask to allow it.
+- **Languages:** "Reads: …" at the top. Tick the languages your images have; each is downloaded once (to
+  `data\tools\tessdata`) the first time it's used. "Spot the writing system by itself" turns sideways pages upright
+  and tells you when the writing needs a language you haven't ticked.
+- **Add images:** click or drop them on the page, or paste one with Ctrl+V. They're read one after another.
+- **Open** a result to see what was found (text in wisteria, pictures dashed blue), fix the text, copy it,
+  save the pictures (logos, photos, signatures) one by one or as a .zip, and download as:
+  **Word** (each line placed where it was, pictures in place, ruled lines and tick boxes as borders, unsure words
+  underlined with dots), **Searchable PDF** (the image with selectable text), **Text** or **Markdown**.
+  Text edits are used in the Word, Text and Markdown files (if you change the number of lines, the Word file flows
+  the text instead of placing it).
+- Saved to `downloads\Extractor`. Results are kept in `data\extractor` (the last 40).
+- Weaker on handwriting; the Word layout is close to the image but not pixel-perfect.
+
 ## Downloader
 
 Paste a link (video, Short, or playlist) → **Look up** → choose → **Download**.
@@ -65,6 +84,11 @@ Drop a video onto the window (or press **Choose a video**), then pick:
   too big. 350 MB keeps parts safely under a 400 MB upload limit.
 - **Manual**: move through the video (preview, 10-second skips, or type a time), press **Split here** to add
   cuts, untick parts you don't want (they're deleted), ✕ joins a part with the one before.
+  Keys work wherever you clicked in the pop-up (not while typing in a text box): **← →** 1 second,
+  **↑ ↓** 5 seconds, **Page Up / Down** 1 minute, **Home / End**, **S** splits here. The preview follows
+  the marker while you drag or hold a key: small pictures made from the video's keyframes show at once
+  (in `data/cache/thumbs`, made in the background when the pop-up opens), and the exact frame
+  replaces them as soon as the video has caught up.
 
 Parts are saved **next to the original** or in the **V.A.L folder** (`downloads\Splitter`), always inside a
 folder named after the video, as `<name>\<name> - part 01.mp4`, `part 02`, … Splitting the same video again
@@ -105,9 +129,16 @@ on the same Wi-Fi. V.A.L speaks LocalSend's own protocol, so it simply shows up 
 
 ## Where things go
 
+V.A.L uses the `data` folder next to the `main.py` you start. To use a different one (for example after moving
+the project), run once: `python main.py --data-folder "E:\V.A.L\data"`. It's remembered in
+`%APPDATA%\VAL\data-folder.txt` and works whichever copy of V.A.L you start; `--data-folder reset` forgets it.
+The console shows the folders in use each time V.A.L starts.
+The caches of the tools V.A.L runs (pip, Deno, Hugging Face) go to `data\cache` too, not the C: drive
+(unless you've set PIP_CACHE_DIR, DENO_DIR or HF_HOME yourself).
+
 ```
 downloads/               default download folder
-data/                    (override with VAL_HOME)
+data/                    (or the folder set with: python main.py --data-folder "E:\V.A.L\data")
   settings.json          remembered choices, yt-dlp channel, last-checked time
   tools/bin/             deno, ffmpeg, ffprobe (V.A.L's own copies, used before anything on PATH)
   models/whisper/<name>/ downloaded Whisper models

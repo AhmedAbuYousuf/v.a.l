@@ -152,7 +152,7 @@ def test_tool_checks(monkeypatch):
     assert r["ok"] and r["tools"]["deno"]["status"] == "update_available"
     assert r["settings"]["last_checked"]
     logs = [l["text"] for l in a.poll()["log"]]
-    assert "4 updates available." in logs
+    assert f"{len(a._components)} updates available." in logs
 
 
 def test_poll_log_since():

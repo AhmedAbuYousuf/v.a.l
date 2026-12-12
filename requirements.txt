@@ -3,5 +3,6 @@ pywebview>=5.0         # the app window (uses Edge WebView2 on Windows, built in
 yt-dlp[default]        # includes yt-dlp-ejs (YouTube JS challenge solver)
 faster-whisper         # offline transcription
 cryptography           # Share: the encryption certificate LocalSend devices expect
-# Deno and ffmpeg are binaries, not pip packages: install them from
+Pillow                 # Extractor: reads and crops images (V.A.L installs it with Tesseract if missing)
+# Deno, ffmpeg and Tesseract are binaries, not pip packages: install them from
 # Settings > Tools & updates (V.A.L keeps its own copies).

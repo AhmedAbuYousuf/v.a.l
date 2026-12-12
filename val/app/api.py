@@ -22,6 +22,10 @@ from pathlib import Path
 from val.config import Settings, app_home, download_dir, models_dir, safe_name
 from val.modules.share.service import ShareService, human
 from val.modules.projects.store import ProjectStore
+from val.modules.splitter.thumbs import ThumbMaker
+from val.modules.extractor.engine import Extractor
+from val.modules.extractor import export as ex_export, langs as ex_langs
+from val.tools.components import find_tesseract
 from val.modules.downloader import engine
 from val.modules.downloader.engine import Job, JobState
 from val.modules.downloader.options import DownloadOptions, OptionsError, validate
@@ -88,6 +92,8 @@ class Api:
                                    lambda: download_dir(self._settings, "LocalSend"), self._say)
         self._share_items: list[dict] = []      # what's queued on the Share page's "What to send"
         self._projects = ProjectStore(app_home() / "projects")
+        self._thumbs = ThumbMaker(app_home() / "cache" / "thumbs")
+        self._extractor = Extractor(app_home() / "extractor", find_tesseract)
         self._project_files: list[str] = []     # files dropped on the Projects page, for a task's attachments
         if self.AUTO_START_SHARE and self._settings.get("share_visible_at_start", True):
             threading.Thread(target=self._share.start, daemon=True).start()
@@ -126,6 +132,10 @@ class Api:
     def _on_drop(self, event: dict) -> None:
         files = ((event or {}).get("dataTransfer") or (event or {}).get("domTransfer") or {}).get("files") or []
         if not files:
+            return
+        if self._page == "extractor":
+            paths = [p for p in (f.get("pywebviewFullPath") if isinstance(f, dict) else f for f in files) if p]
+            self._ex_add(paths)
             return
         if self._page in ("share", "projects"):
             paths = [p for p in (f.get("pywebviewFullPath") if isinstance(f, dict) else f for f in files) if p]
@@ -177,7 +187,8 @@ class Api:
                 "share_trusted": len(s.get("share_trusted") or {}),
                 "share_folder": str(download_dir(s, "LocalSend")),
                 "downloader": s.get("downloader_ui") or {}, "settings_open": s.get("settings_open") or {},
-                "sidebar_collapsed": bool(s.get("sidebar_collapsed", False)), "last_page": s.get("last_page") or "projects"}
+                "sidebar_collapsed": bool(s.get("sidebar_collapsed", False)),
+                "extractor_langs": s.get("extractor_langs") or ["eng"], "extractor_auto": s.get("extractor_auto", True) is not False, "last_page": s.get("last_page") or "projects"}
 
     # ------------------------------------------------------------------ start-up
     def init(self) -> dict:
@@ -187,7 +198,7 @@ class Api:
     def set_setting(self, key: str, value) -> dict:
         allowed = {"download_dir", "subfolder_per_module", "ytdlp_channel", "sub_langs", "whisper_model",
                    "downloader_ui", "reduce_effects", "share_alias", "share_visible_at_start", "share_pin_on",
-                   "share_pin", "share_auto_accept", "settings_open", "sidebar_collapsed", "last_page"}
+                   "share_pin", "share_auto_accept", "settings_open", "sidebar_collapsed", "last_page", "extractor_langs", "extractor_auto"}
         if key not in allowed:
             return {"ok": False, "error": f"Unknown setting {key}"}
         if key == "share_alias":
@@ -353,7 +364,7 @@ class Api:
             project_files, self._project_files = self._project_files, []
         return {"jobs": jobs, "log": log, "tools": self._tool_results, "busy_tool": self._busy_tool,
                 "activity": activity, "model_dl": dict(self._model_dl), "splits": splits, "dropped": dropped, "project_files": project_files,
-                "share": self.share_state()}
+                "share": self.share_state(), "extractor": self._extractor.jobs()}
 
     # ------------------------------------------------------------------ tools & updates
     def _result_dict(self, key: str, res) -> dict:
@@ -499,6 +510,173 @@ class Api:
             return {"ok": True, "info": splitter.probe(path).to_dict()}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
+
+    # ------------------------------------------------------------------ extractor
+    def _ex_langs(self) -> tuple[list[str], bool]:
+        langs = [c for c in (self._settings.get("extractor_langs") or ["eng"]) if isinstance(c, str)] or ["eng"]
+        return langs, self._settings.get("extractor_auto", True) is not False
+
+    def _ex_add(self, paths: list[str]) -> list[str]:
+        langs, auto = self._ex_langs()
+        errors = []
+        for p in paths:
+            try:
+                self._extractor.add_file(str(p), langs, auto)
+            except (ValueError, OSError) as e:
+                errors.append(str(e))
+        if errors:
+            self._say("Extractor: " + " ".join(errors))
+        return errors
+
+    def ex_state(self) -> dict:
+        langs, auto = self._ex_langs()
+        return {"ok": True, "jobs": self._extractor.jobs(), "langs": langs, "auto": auto,
+                "lang_names": [ex_langs.name(c) for c in langs], "tesseract": bool(find_tesseract())}
+
+    def ex_pick(self) -> dict:
+        errors = self._ex_add([str(p) for p in self._pick(False)])
+        return {"ok": not errors, "error": " ".join(errors), **self.ex_state()}
+
+    def ex_paste(self, name: str, b64: str) -> dict:
+        import base64
+        try:
+            data = base64.b64decode(str(b64).split(",")[-1])
+            if len(data) > 80 * 1024 * 1024:
+                raise ValueError("That picture is too big to paste (over 80 MB).")
+            langs, auto = self._ex_langs()
+            self._extractor.add_bytes(str(name or "Pasted image.png"), data, langs, auto)
+            return {"ok": True, **self.ex_state()}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def ex_result(self, jid: str) -> dict:
+        try:
+            return {"ok": True, "result": self._extractor.result(str(jid))}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def ex_save_text(self, jid: str, text: str) -> dict:
+        try:
+            _job, folder = self._extractor.job_folder(str(jid))
+            (folder / "edited.txt").write_text(str(text), encoding="utf-8")
+            return {"ok": True}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def ex_reset_text(self, jid: str) -> dict:
+        try:
+            _job, folder = self._extractor.job_folder(str(jid))
+            (folder / "edited.txt").unlink(missing_ok=True)
+            return self.ex_result(jid)
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def _ex_dest(self, job) -> Path:
+        from val.config import safe_name
+        return download_dir(self._settings, "Extractor") / (safe_name(Path(job.name).stem) or "Extracted")
+
+    def ex_download(self, jid: str, fmt: str, text: str | None = None) -> dict:
+        try:
+            job, folder = self._extractor.job_folder(str(jid))
+            dest = self._ex_dest(job)
+            if text is not None:
+                (folder / "edited.txt").write_text(str(text), encoding="utf-8")
+            r = self._extractor.result(str(jid))
+            edited = r.get("edited")
+            if fmt == "docx":
+                path = ex_export.build_docx(r, folder, dest, r["text"] if edited else None)
+            elif fmt == "pdf":
+                path = ex_export.save_pdf(folder, dest)
+            elif fmt in ("txt", "md"):
+                path = ex_export.save_text(r["text"], dest, markdown=fmt == "md")
+            else:
+                raise ValueError("Unknown format.")
+            self._say(f"Extractor: saved {path}")
+            return {"ok": True, "path": str(path), "name": path.name, "folder": str(path.parent)}
+        except (ValueError, OSError, KeyError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def ex_save_pictures(self, jid: str, files: list, as_zip: bool = False) -> dict:
+        try:
+            job, folder = self._extractor.job_folder(str(jid))
+            dest = self._ex_dest(job)
+            path = ex_export.save_pictures(folder, [str(f) for f in files], dest.parent, bool(as_zip), dest.name)
+            return {"ok": True, "path": str(path), "name": path.name, "folder": str(path.parent if path.is_file() else path)}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def ex_show(self, path: str) -> dict:
+        p = Path(str(path))
+        target = p if p.is_dir() else p.parent
+        if sys.platform == "win32" and p.is_file():
+            subprocess.Popen(["explorer", "/select,", str(p)])
+        else:
+            open_path(target)
+        return {"ok": True}
+
+    def ex_copy(self, jid: str, text: str | None = None) -> dict:
+        try:
+            if text is None:
+                text = self._extractor.result(str(jid))["text"]
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+        try:
+            import tkinter
+            r = tkinter.Tk()
+            r.withdraw()
+            r.clipboard_clear()
+            r.clipboard_append(text)
+            r.update()
+            r.destroy()
+            return {"ok": True, "text": text}
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "text": text}
+
+    def ex_again(self, jid: str) -> dict:
+        langs, auto = self._ex_langs()
+        try:
+            self._extractor.again(str(jid), langs, auto)
+            return {"ok": True, **self.ex_state()}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+
+    def ex_cancel(self, jid: str) -> dict:
+        self._extractor.cancel(str(jid))
+        return self.ex_state()
+
+    def ex_remove(self, jid: str) -> dict:
+        self._extractor.remove(str(jid))
+        return self.ex_state()
+
+    def ex_clear(self) -> dict:
+        self._extractor.clear_finished()
+        return self.ex_state()
+
+    def ex_languages(self) -> dict:
+        try:
+            return {"ok": True, "languages": ex_langs.available()}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def ex_set_languages(self, codes: list, auto: bool = True) -> dict:
+        codes = [c for c in dict.fromkeys(str(c) for c in (codes or [])) if c][:12] or ["eng"]
+        self._settings.set("extractor_langs", codes)
+        self._settings.set("extractor_auto", bool(auto))
+        return {"ok": True, **self.ex_state()}
+
+    # scrub pictures for Manual mode (see val/modules/splitter/thumbs.py)
+    def split_thumbs_start(self, path: str, duration: float) -> dict:
+        try:
+            return {"ok": True, **self._thumbs.start(str(path), float(duration or 0))}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def split_thumbs(self, path: str) -> dict:
+        return {"ok": True, **self._thumbs.status(str(path))}
+
+    def split_thumbs_stop(self) -> dict:
+        self._thumbs.stop()
+        return {"ok": True}
 
     def start_split(self, req: dict) -> dict:
         """req: path, mode ('size'|'manual'), max_mb, cuts (seconds), keep (part numbers), save ('next'|'val')."""

@@ -10,18 +10,100 @@ APP_NAME = "VAL"
 
 
 def project_root() -> Path:
-    """The folder V.A.L runs from (next to main.py, or next to the .exe if packaged)."""
+    """The folder V.A.L runs from: the one holding the main.py that was started (main.py sets
+    VAL_ROOT), else the folder above this package, or next to the .exe if packaged."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
+    env = os.environ.get("VAL_ROOT")
+    if env and (Path(env) / "main.py").exists():
+        return Path(env).resolve()
     return Path(__file__).resolve().parent.parent
 
 
-def app_home() -> Path:
-    """V.A.L's data folder: <project>/data. Override with the VAL_HOME environment variable."""
+def _home_override() -> tuple[Path | None, str]:
+    """VAL_HOME, unless it's left over from another place V.A.L used to live: a folder named
+    "data" next to a different V.A.L's main.py. Returns (folder or None, why it was ignored)."""
     env = os.environ.get("VAL_HOME")
-    home = Path(env) if env else project_root() / "data"
+    if not env:
+        return None, ""
+    home = Path(env).expanduser()
+    try:
+        other = home.resolve().parent
+        here = project_root()
+        if home.name.lower() == "data" and (other / "main.py").exists() and other != here:
+            return None, (f"Ignoring VAL_HOME={env}: that's the data folder of V.A.L in {other}, "
+                          f"not this one in {here}. Remove the VAL_HOME setting to stop this message.")
+    except OSError:
+        pass
+    return home, ""
+
+
+def pointer_file() -> Path:
+    """A note kept outside every V.A.L folder that says which data folder to use. It wins over
+    everything else, so it works whichever copy of V.A.L is started. Set it with
+    python main.py --data-folder "E:\\V.A.L\\data"   (and --data-folder reset to remove it)."""
+    base = os.environ.get("APPDATA") or str(Path.home() / ".config")
+    return Path(base) / APP_NAME / "data-folder.txt"
+
+
+def _pointed_home() -> Path | None:
+    try:
+        text = pointer_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return Path(text).expanduser() if text else None
+
+
+def set_data_folder(path: str | None) -> Path | None:
+    """Remember `path` as V.A.L's data folder (None or "reset" forgets it). Returns the folder."""
+    f = pointer_file()
+    if not path or path.strip().lower() == "reset":
+        try:
+            f.unlink()
+        except OSError:
+            pass
+        return None
+    folder = Path(path.strip().strip('"')).expanduser()
+    if folder.name.lower() in ("tools", "bin") and folder.parent.name.lower() in ("tools", "data"):
+        folder = folder.parent.parent if folder.name.lower() == "bin" else folder.parent   # pointed at tools\bin
+    folder.mkdir(parents=True, exist_ok=True)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(str(folder.resolve()), encoding="utf-8")
+    return folder.resolve()
+
+
+def app_home() -> Path:
+    """V.A.L's data folder: the one set with --data-folder, else VAL_HOME, else <project>/data."""
+    home = _pointed_home()
+    if home is None:
+        override, _ = _home_override()
+        home = override or project_root() / "data"
     home.mkdir(parents=True, exist_ok=True)
     return home
+
+
+def keep_caches_in_data() -> Path:
+    """Send the caches of the tools V.A.L runs (pip, Deno, Hugging Face) to <data>/cache instead of
+    the C: drive. Set for this process, so everything it starts inherits it. A cache folder you've set
+    yourself (PIP_CACHE_DIR, DENO_DIR, HF_HOME) is left alone."""
+    cache = app_home() / "cache"
+    for var, sub in (("PIP_CACHE_DIR", "pip"), ("DENO_DIR", "deno"), ("HF_HOME", "huggingface")):
+        if not os.environ.get(var):
+            os.environ[var] = str(cache / sub)
+    return cache
+
+
+def report_location() -> None:
+    """Print where V.A.L is running from and which data folder it uses (shown in the console)."""
+    _, ignored = _home_override()
+    if ignored and not _pointed_home():
+        print("V.A.L:", ignored)
+    src = (f"set with --data-folder, saved in {pointer_file()}" if _pointed_home() else
+           "VAL_HOME" if os.environ.get("VAL_HOME") and not ignored else "this folder")
+    print(f"V.A.L: running from {project_root()}")
+    print(f"V.A.L: code from {Path(__file__).resolve().parent.parent}")
+    print(f"V.A.L: data folder {app_home()} ({src})")
+    print(f"V.A.L: caches in {os.environ.get('PIP_CACHE_DIR', '?')}, {os.environ.get('DENO_DIR', '?')}")
 
 
 def tools_dir() -> Path:

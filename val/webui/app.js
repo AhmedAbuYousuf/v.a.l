@@ -20,7 +20,7 @@ const VIDEO_QUALITIES = [["Best available", "Highest the video has"], ["2160p", 
 const AUDIO_QUALITIES = [["Best", "Highest the video has"], ["320 kbps", "Very high"], ["192 kbps", "High, smaller file"], ["128 kbps", "Smallest"]];
 const VIDEO_FORMATS = [["MP4", "Plays everywhere"], ["MKV", "Keeps every stream as-is"]];
 const AUDIO_FORMATS = [["MP3", "Plays everywhere"], ["M4A", "AAC, good for Apple devices"], ["Opus", "Smallest for its quality"], ["Original", "No conversion"]];
-const TOOL_NAMES = { ytdlp: ["yt-dlp", "Downloads the videos. YouTube changes often break it, so update it regularly."], deno: ["Deno", "JavaScript runtime yt-dlp needs to solve YouTube's challenges."], ffmpeg: ["ffmpeg", "Merges video and audio, converts formats, cuts clips."], whisper: ["Whisper", "faster-whisper. Transcribes speech offline."] };
+const TOOL_NAMES = { ytdlp: ["yt-dlp", "Downloads the videos. YouTube changes often break it, so update it regularly."], deno: ["Deno", "JavaScript runtime yt-dlp needs to solve YouTube's challenges."], ffmpeg: ["ffmpeg", "Merges video and audio, converts formats, cuts clips."], whisper: ["Whisper", "faster-whisper. Transcribes speech offline."], tesseract: ["Tesseract", "Reads the text in images for the Extractor. Over 100 languages."] };
 
 const S = {
   api: null, info: null, url: "",
@@ -60,7 +60,7 @@ async function call(name, ...args) {
 function bgImg(url) { return url ? `background-image:url('${esc(url)}')` : ""; }
 
 /* ------------------------------------------------------------------ navigation */
-const PAGE_NAMES = { projects: "Projects", downloader: "Downloader", splitter: "Splitter", share: "Share", settings: "Settings" };
+const PAGE_NAMES = { projects: "Projects", downloader: "Downloader", splitter: "Splitter", share: "Share", extractor: "Extractor", settings: "Settings" };
 function navigate(page) {
   if (!PAGE_NAMES[page]) page = "projects";
   $$(".nav-item[data-page]").forEach((b) => {
@@ -75,6 +75,7 @@ function navigate(page) {
   S.page = page;
   call("set_page", page);                    // so a file dropped on the window goes to this page's module
   if (page === "projects" && window.PJ) PJ.show();
+  if (page === "extractor" && window.EX) EX.show();
   if (page === "downloader" && S.jobsData) renderQueue(S.jobsData);
   if (page === "splitter" && SP.jobs) renderSplits(SP.jobs);
   if (page === "share") { SH.sig = {}; if (SH.data) renderShare(SH.data); }
@@ -432,6 +433,8 @@ function renderTools() {
       action = r.can_update
         ? `<button class="btn ${status === "not_installed" ? "red" : "primary"}" data-update="${key}" ${anyBusy ? "disabled" : ""}>${status === "not_installed" ? "Install" : "Update"}</button>`
         : `<button class="btn" disabled title="${esc(r.why_not)}">Update</button>`;
+    } else if (r && status === "error") {
+      action = `<button class="btn" data-recheck="1" ${anyBusy ? "disabled" : ""}>Check again</button>`;
     } else {
       action = `<button class="btn" disabled>${r ? "Up to date" : "Not checked"}</button>`;
     }
@@ -500,21 +503,22 @@ function modelAction(m, anyBusy) {
   return `<button class="btn small ${m.downloaded ? "red" : ""}" data-model="${esc(m.name)}" data-has="${m.downloaded}" style="min-width:92px" ${anyBusy || dl.active ? "disabled" : ""}>${label}</button>`;
 }
 
-const TOOL_ORDER = ["ytdlp", "ffmpeg", "deno", "whisper"];
+const TOOL_ORDER = ["ytdlp", "ffmpeg", "deno", "whisper", "tesseract"];
 function renderStatusDot() {
   // the sidebar's Tools list: green when a tool is up to date, red when it needs attention
   const rs = TOOL_ORDER.map((k) => S.tools[k]).filter(Boolean);
-  const bad = rs.filter((r) => r.status !== "up_to_date");
+  const works = (r) => r.status === "up_to_date" || (r.status === "error" && !!r.installed);
+  const bad = rs.filter((r) => !works(r));
   const sum = !rs.length ? "Not checked" : bad.length ? `${bad.length} need${bad.length === 1 ? "s" : ""} attention` : "All up to date";
   $("#toolsSum").textContent = sum;
   const short = (v) => String(v || "").split(/[\s-]/)[0].slice(0, 14);
   $("#sideTools").innerHTML = rs.length ? rs.map((r) => {
-    const ok = r.status === "up_to_date";
+    const ok = works(r);
     const name = (TOOL_NAMES[r.key] || [r.name])[0];
     const ver = ok ? short(r.installed)
       : r.status === "update_available" ? `Update to ${short(r.latest)}`
       : r.status === "not_installed" ? "Not installed" : r.status === "error" ? "Problem" : "Unknown";
-    const hint = ok ? `${name} ${r.installed} is up to date` : `${name}: ${r.status_text || ver}. Open Settings to fix it`;
+    const hint = ok ? (r.status === "error" ? `${name} ${r.installed} works. Couldn't check for a newer version just now` : `${name} ${r.installed} is up to date`) : `${name}: ${r.status_text || ver}. Open Settings to fix it`;
     return `<button class="tool-line${ok ? "" : " bad"}" data-goto="settings" title="${esc(hint)}"><span class="tl-dot" aria-hidden="true"></span><span class="tl-n">${esc(name)}</span><span class="tl-v">${esc(ver)}</span></button>`;
   }).join("") : `<button class="tool-line idle" data-goto="settings" title="Check for updates in Settings"><span class="tl-dot" aria-hidden="true"></span><span class="tl-n">Check in Settings</span></button>`;
   const dot = $("#railToolsDot");
@@ -542,7 +546,8 @@ function isBusy(res) {
   return jobs.some((j) => j.state === "queued" || LIVE.includes(j.state))
     || splits.some((j) => j.state === "queued" || j.state === "running")
     || Object.keys(res.activity || {}).length > 0 || !!(res.model_dl && res.model_dl.active)
-    || !!(res.share && (res.share.busy || res.share.ask || res.share.searching || res.share.starting));
+    || !!(res.share && (res.share.busy || res.share.ask || res.share.searching || res.share.starting))
+    || (res.extractor || []).some((j) => ["queued", "preparing", "reading"].includes(j.state));
 }
 function schedulePoll(ms) {
   clearTimeout(POLL.timer);
@@ -569,6 +574,7 @@ async function poll() {
   if (res.share) onShare(res.share);
   if (res.dropped) handleVideoResult(res.dropped);
   if (res.project_files && res.project_files.length && window.PJ) PJ.addFiles(res.project_files);
+  if (res.extractor && window.EX) EX.onJobs(res.extractor);
   if (res.log.length) {
     res.log.forEach((l) => console.log(`[V.A.L ${l.time}] ${l.text}`));   // visible with python main.py --debug
     S.logSeq = res.log[res.log.length - 1].seq;
@@ -774,6 +780,7 @@ function wire() {
       renderTools();
       return;
     }
+    if (b.dataset.recheck) { checkTools(); return; }
     if (b.dataset.update) {
       const key = b.dataset.update;
       const r = await call("update_tool", key);
@@ -813,7 +820,14 @@ function openSplit(info) {
   $("#splitMeta").innerHTML = meta.map((m) => `<span>${esc(m)}</span>`).join("");
   const v = $("#pv");
   $("#pvNote").hidden = true;
+  $("#pvThumb").hidden = true; $("#pvThumb").removeAttribute("data-n");
+  SP.thumbs = null; SCRUB.pending = null; SCRUB.waiting = false;
   v.src = info.uri;
+  call("split_thumbs_start", info.path, info.duration).then((r) => {
+    if (!r || !r.ok || !SP.info || SP.info.path !== info.path) return;
+    SP.thumbs = r;
+    if (r.state === "running") setTimeout(() => pollThumbs(info.path), 700);
+  });
   showError($("#splitGoError"), "");
   renderSplit();
   $("#splitOverlay").hidden = false;
@@ -822,6 +836,9 @@ function openSplit(info) {
 function closeSplit() {
   $("#splitOverlay").hidden = true;
   const v = $("#pv"); v.pause(); v.removeAttribute("src"); v.load();
+  $("#pvThumb").hidden = true;
+  SCRUB.pending = null; SCRUB.waiting = false;
+  call("split_thumbs_stop");
 }
 
 function sizePlan() {
@@ -883,15 +900,45 @@ function renderSplit() {
   }
 }
 
-const SCRUB = { active: false, pending: null };
+const SCRUB = { active: false, pending: null, waiting: false, target: null };
 
-/* Show the frame at t in the preview. Seeks are chained: while one is still loading,
-   only the latest requested time is kept, so dragging stays smooth on long videos. */
+/* Show the frame at t in the preview, live while the mouse or a key moves.
+   1. At once: the nearest scrub picture (val/modules/splitter/thumbs.py), drawn over the video.
+   2. Then the exact frame: seeks are chained, and each next seek waits until the last one's frame
+      is on screen (starting a new seek straight away threw that frame away, so nothing showed
+      until you stopped). When the exact frame for the latest time is shown, the picture hides. */
 function seekPreview(t) {
   const v = $("#pv");
-  if (!$("#pvNote").hidden || v.readyState < 1) return;
-  if (v.seeking) { SCRUB.pending = t; return; }
+  if (!$("#pvNote").hidden) return;
+  SCRUB.target = t;
+  showThumb(t);
+  if (v.readyState < 1) { SCRUB.pending = t; return; }
+  if (v.seeking || SCRUB.waiting) { SCRUB.pending = t; return; }
   v.currentTime = t;
+}
+
+function showThumb(t) {
+  const th = SP.thumbs, img = $("#pvThumb");
+  if (!th || !th.count || !th.base) return;
+  const n = Math.min(th.count, Math.max(1, Math.round(t / th.every) + 1));
+  const src = `${th.base}t${String(n).padStart(5, "0")}.jpg`;
+  if (img.dataset.n !== String(n)) { img.src = src; img.dataset.n = String(n); }
+  img.hidden = false;
+}
+
+function afterFramePainted(v, fn) {
+  let done = false;
+  const go = () => { if (!done) { done = true; fn(); } };
+  if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(go);
+  requestAnimationFrame(() => requestAnimationFrame(go));     // fallback, and a cap on the wait
+}
+
+async function pollThumbs(path) {
+  if ($("#splitOverlay").hidden || !SP.info || SP.info.path !== path) return;
+  const r = await call("split_thumbs", path);
+  if (!SP.info || SP.info.path !== path) return;
+  if (r && r.ok && r.state !== "none") SP.thumbs = r;
+  if (r && r.state === "running") setTimeout(() => pollThumbs(path), 1000);
 }
 
 /* Cheap update while dragging: move the playhead, bubble and time box without redrawing the parts. */
@@ -1070,6 +1117,7 @@ function wireSplitter() {
     if (!SCRUB.active) return;
     SCRUB.active = false;
     bar.classList.remove("dragging");
+    if (!$("#pv").seeking && !SCRUB.waiting && SCRUB.pending == null) $("#pvThumb").hidden = true;
     tip.hidden = true;
     renderSplit();
   };
@@ -1081,21 +1129,48 @@ function wireSplitter() {
     const line = $(".hover-line", bar);
     if (line) line.hidden = true;
   });
-  bar.addEventListener("keydown", (e) => {
-    if (!SP.info) return;
-    const step = e.shiftKey ? 10 : 1;
-    const moves = { ArrowLeft: -step, ArrowRight: step, PageDown: -60, PageUp: 60 };
-    if (e.key in moves) { e.preventDefault(); setPos(SP.pos + moves[e.key]); }
-    else if (e.key === "Home") { e.preventDefault(); setPos(0); }
-    else if (e.key === "End") { e.preventDefault(); setPos(SP.info.duration); }
-    else if (e.key === "s" || e.key === "S") { e.preventDefault(); splitHere(); }
-  });
+  // Keys work wherever you clicked in the Split pop-up (the video, a button, the parts list),
+  // except while typing in a text box, where the arrows move the text cursor.
+  // ←/→ 1 s, ↑/↓ 5 s, Page Up/Down 1 min, Home/End, S splits here.
+  document.addEventListener("keydown", (e) => {
+    if (!SP.info || $("#splitOverlay").hidden || $("#manualPane").hidden) return;
+    if (!$("#clipOverlay").hidden || !$("#askOverlay").hidden) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const el = e.target;
+    const typing = el && (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT"
+      || (el.tagName === "INPUT" && !["checkbox", "radio", "range", "button"].includes(el.type)));
+    if (typing) return;
+    const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -5, ArrowUp: 5, PageDown: -60, PageUp: 60 };
+    let t = null;
+    if (e.key in moves) t = SP.pos + moves[e.key];
+    else if (e.key === "Home") t = 0;
+    else if (e.key === "End") t = SP.info.duration;
+    else if ((e.key === "s" || e.key === "S") && !e.repeat) { e.preventDefault(); e.stopPropagation(); splitHere(); return; }
+    else return;
+    e.preventDefault();
+    e.stopPropagation();                       // the video's own arrow keys would jump 5 s and fight this
+    $("#pv").pause();
+    SP.pos = Math.max(0, Math.min(SP.info.duration, t));
+    movePlayhead(false);
+    seekPreview(SP.pos);
+    clearTimeout(SCRUB.keyTimer);              // redraw the parts list once the key is let go
+    SCRUB.keyTimer = setTimeout(renderSplit, 160);
+  }, true);
   const v = $("#pv");
   v.addEventListener("seeked", () => {
-    if (SCRUB.pending != null) { const t = SCRUB.pending; SCRUB.pending = null; v.currentTime = t; }
+    SCRUB.waiting = true;
+    afterFramePainted(v, () => {
+      SCRUB.waiting = false;
+      if (SCRUB.pending != null) { const t = SCRUB.pending; SCRUB.pending = null; v.currentTime = t; }
+      else $("#pvThumb").hidden = true;      // the exact frame for the latest time is showing now
+    });
   });
+  v.addEventListener("loadedmetadata", () => {
+    if (SCRUB.pending != null && !v.seeking) { const t = SCRUB.pending; SCRUB.pending = null; v.currentTime = t; }
+  });
+  v.addEventListener("play", () => { $("#pvThumb").hidden = true; SCRUB.pending = null; });
   v.addEventListener("timeupdate", () => {
-    if (!SP.info || SCRUB.active || SCRUB.pending != null || v.seeking) return;
+    if (!SP.info || SCRUB.active || SCRUB.pending != null || SCRUB.waiting || v.seeking || v.paused) return;
     if (Math.abs(v.currentTime - SP.pos) > 0.2) { SP.pos = v.currentTime; movePlayhead(false); }
   });
   v.addEventListener("error", () => { if (v.getAttribute("src")) $("#pvNote").hidden = false; });

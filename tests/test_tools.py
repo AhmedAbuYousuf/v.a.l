@@ -135,7 +135,8 @@ def test_deno_latest_reports_both_errors(monkeypatch):
     monkeypatch.setattr(net, "get_text", down)
     monkeypatch.setattr(net, "get_json", down)
     res = c.Deno().check()
-    assert res.status == c.Status.ERROR and "dl.deno.land" in res.message and "GitHub" in res.message
+    assert res.status in (c.Status.ERROR, c.Status.NOT_INSTALLED)
+    assert "dl.deno.land" in res.message and "GitHub" in res.message
 
 
 def test_deno_download_falls_back_to_github(monkeypatch, temp_home):
@@ -242,3 +243,84 @@ def test_whisper_download_without_package_gives_clear_error():
 def test_human_size():
     assert whisper_models.human_size(500) == "500 B"
     assert whisper_models.human_size(3 * 1024**3) == "3.0 GB"
+
+
+
+def test_missing_tool_is_not_installed_even_offline():
+    res = Fake(None, OSError("HTTP Error 503: Service Unavailable")).check()
+    assert res.status == c.Status.NOT_INSTALLED and "503" in res.message and "tools folder" in res.message
+    res = Fake("1.0", OSError("HTTP Error 503")).check()
+    assert res.status == c.Status.ERROR and res.installed.version == "1.0" and "working" in res.message
+
+
+def test_ffmpeg_falls_back_to_github(monkeypatch):
+    def down(url):
+        raise OSError("HTTP Error 503: Service Unavailable")
+    monkeypatch.setattr(net, "get_text", down)
+    monkeypatch.setattr(net, "get_json", lambda url: {"tag_name": "8.0.1", "assets": [
+        {"name": "ffmpeg-8.0.1-full_build.zip", "browser_download_url": "https://x/full.zip"},
+        {"name": "ffmpeg-8.0.1-essentials_build.zip", "browser_download_url": "https://x/ess.zip"}]})
+    assert c.FFmpeg().latest() == "8.0.1"
+    assert c._github_ffmpeg() == ("8.0.1", "https://x/ess.zip")
+
+
+def test_ffmpeg_install_uses_github_when_gyan_is_down(monkeypatch, tmp_path):
+    import zipfile
+    got = []
+    def fake_download(url, dest, progress=None, cancel=None):
+        got.append(url)
+        if "gyan.dev" in url:
+            raise OSError("HTTP Error 503")
+        with zipfile.ZipFile(dest, "w") as z:
+            for t in ("ffmpeg", "ffprobe"):
+                z.writestr(f"ffmpeg-8.0.1-essentials_build/bin/{c.exe_name(t)}", b"bin")
+        return dest
+    monkeypatch.setattr(net, "download", fake_download)
+    monkeypatch.setattr(net, "get_json", lambda url: {"tag_name": "8.0.1", "assets": [
+        {"name": "ffmpeg-8.0.1-essentials_build.zip", "browser_download_url": "https://github.com/x/ess.zip"}]})
+    c.FFmpeg().update(lambda *a: None)
+    assert got[-1] == "https://github.com/x/ess.zip"
+    assert (c.tools_dir() / c.exe_name("ffmpeg")).exists() and (c.tools_dir() / c.exe_name("ffprobe")).exists()
+
+
+def test_tesseract_installer_falls_back_to_the_release_page(monkeypatch):
+    def api_down(url, timeout=20):
+        raise OSError("HTTP Error 403: Forbidden")
+    monkeypatch.setattr(net, "get_json", api_down)
+    monkeypatch.setattr(net, "get_text", api_down)
+
+    class Page:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def geturl(self): return "https://github.com/UB-Mannheim/tesseract/releases/tag/v5.4.0.20240606"
+    monkeypatch.setattr(net, "_open", lambda url, timeout=20: Page())
+    v, url = c._ubm_installer()
+    assert v == "5.4.0.20240606" and url.endswith("/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe")
+
+
+def test_tesseract_lookup_failure_lists_every_source(monkeypatch):
+    def down(url, timeout=20):
+        raise OSError("HTTP Error 403: Forbidden")
+    monkeypatch.setattr(net, "get_json", down)
+    monkeypatch.setattr(net, "get_text", down)
+    monkeypatch.setattr(net, "_open", down)
+    with pytest.raises(RuntimeError) as e:
+        c._ubm_installer()
+    assert "GitHub:" in str(e.value) and "UB Mannheim:" in str(e.value)
+    monkeypatch.setattr(c, "find_tesseract", lambda: None)
+    res = c.Tesseract().check()
+    assert res.status == c.Status.NOT_INSTALLED and "Install" in res.message
+
+
+def test_tesseract_uses_an_existing_install_but_keeps_it_in_val(monkeypatch, tmp_path):
+    other = tmp_path / "Program Files" / "Tesseract-OCR"
+    (other / "tessdata").mkdir(parents=True)
+    (other / c.exe_name("tesseract")).write_bytes(b"exe")
+    (other / "tessdata" / "eng.traineddata").write_bytes(b"x" * 2000)
+    monkeypatch.setattr(c.Tesseract, "update_supported", lambda self: (True, ""))
+    monkeypatch.setattr(c, "_other_installs", lambda: [other])
+    monkeypatch.setattr(c, "_ensure_pillow", lambda *a, **k: None)
+    msg = c.Tesseract().update(lambda *a: None)
+    home = c.tesseract_home()
+    assert (home / c.exe_name("tesseract")).exists() and (home / "tessdata" / "eng.traineddata").exists()
+    assert "copied" in msg and str(other) in msg
